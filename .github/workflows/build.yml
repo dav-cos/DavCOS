@@ -75,12 +75,14 @@ jobs:
             ${DEFAULT_TAG}
 
       # This is optional, this provides smaller delta updates
-      - name: Rechunk with rpm-ostree
-        id: rechunk
-        run: |
-          just ostree-rechunk \
-            ${IMAGE_NAME} \
-            ${DEFAULT_TAG}
+      # THIS CI/CD FAILS!
+      # error: Encapsulating: Skopeo copy: skopeo failed: Error: writing blob: adding layer with blob "sha256:..." "sha256:...": no space left on device
+      #- name: Rechunk with rpm-ostree
+      #  id: rechunk
+      #  run: |
+      #    just ostree-rechunk \
+      #      ${IMAGE_NAME} \
+      #      ${DEFAULT_TAG}
 
       # If you are feeling adventurous, use the new distro agnostic rechunker
       # https://github.com/coreos/chunkah
