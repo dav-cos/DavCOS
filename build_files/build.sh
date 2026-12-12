@@ -1,27 +1,38 @@
-#!/bin/bash
+#!/usr/bin/env bash
+set -euo pipefail
 
-set -ouex pipefail
+# Copy the repository's system overlay into the image.
+if [[ -d /ctx/system_files ]]; then
+    cp -avf /ctx/system_files/. /
+fi
 
-# Copy the contents of system_files/ of the git repo to /
-cp -avf "/ctx/system_files"/. /
+DAVCOS_VARIANT="${DAVCOS_VARIANT:-amd}"
 
-### Install packages
+install_package_list() {
+    local package_file="$1"
+    [[ -f "$package_file" ]] || return 0
 
-# Packages can be installed from any enabled yum repo on the image.
-# RPMfusion repos are available by default in ublue main images
-# List of rpmfusion packages can be found here:
-# https://mirrors.rpmfusion.org/mirrorlist?path=free/fedora/updates/43/x86_64/repoview/index.html&protocol=https&redirect=1
+    mapfile -t packages < <(
+        sed 's/#.*//' "$package_file" | awk 'NF { print $1 }'
+    )
 
-# this installs a package from fedora repos
-dnf5 install -y tmux
+    if ((${#packages[@]})); then
+        echo "Installing packages from ${package_file}: ${packages[*]}"
+        dnf5 install -y "${packages[@]}"
+    fi
+}
 
-# Use a COPR Example:
-#
-# dnf5 -y copr enable ublue-os/staging
-# dnf5 -y install package
-# Disable COPRs so they don't end up enabled on the final image:
-# dnf5 -y copr disable ublue-os/staging
+install_package_list /ctx/packages/common.txt
 
-#### Example for enabling a System Unit File
+case "$DAVCOS_VARIANT" in
+    amd|nvidia)
+        install_package_list "/ctx/packages/${DAVCOS_VARIANT}.txt"
+        ;;
+    *)
+        echo "Unsupported DAVCOS_VARIANT: ${DAVCOS_VARIANT}" >&2
+        exit 1
+        ;;
+esac
 
-systemctl enable podman.socket
+# Example for enabling a system unit:
+# systemctl enable podman.socket

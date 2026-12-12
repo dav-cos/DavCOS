@@ -1,0 +1,2 @@
+# Additional NVIDIA-specific desktop packages can be listed here.
+# The NVIDIA driver stack itself is installed from Universal Blue akmods.
