@@ -14,12 +14,12 @@ on:
           - nvidia
 
 concurrency:
-  group: \${{ github.workflow }}-\${{ github.ref || github.run_id }}
+  group: ${{ github.workflow }}-${{ github.ref || github.run_id }}
   cancel-in-progress: true
 
 jobs:
   build:
-    name: Build \${{ inputs.variant }} Live ISO
+    name: Build ${{ inputs.variant }} Live ISO
     runs-on: ubuntu-24.04
 
     permissions:
@@ -56,7 +56,7 @@ jobs:
         run: |
           set -euo pipefail
 
-          case "\${GITHUB_REF_NAME}" in
+          case "${GITHUB_REF_NAME}" in
             dev) tag="develop" ;;
             main) tag="latest" ;;
             *)
@@ -65,77 +65,77 @@ jobs:
               ;;
           esac
 
-          if [[ "\${{ inputs.variant }}" == "nvidia" ]]; then
+          if [[ "${{ inputs.variant }}" == "nvidia" ]]; then
             image_name="davcos-nvidia"
           else
             image_name="davcos"
           fi
 
-          registry="ghcr.io/\${GITHUB_REPOSITORY_OWNER,,}"
-          base_image="\${registry}/davcos:\${tag}"
-          install_image_payload="\${registry}/\${image_name}:\${tag}"
+          registry="ghcr.io/${GITHUB_REPOSITORY_OWNER,,}"
+          base_image="${registry}/davcos:${tag}"
+          install_image_payload="${registry}/${image_name}:${tag}"
 
           {
-            echo "tag=\${tag}"
-            echo "base_image=\${base_image}"
-            echo "install_image_payload=\${install_image_payload}"
-          } >> "\${GITHUB_OUTPUT}"
+            echo "tag=${tag}"
+            echo "base_image=${base_image}"
+            echo "install_image_payload=${install_image_payload}"
+          } >> "${GITHUB_OUTPUT}"
 
-          echo "Live environment: \${base_image}"
-          echo "Installation payload: \${install_image_payload}"
+          echo "Live environment: ${base_image}"
+          echo "Installation payload: ${install_image_payload}"
 
       - name: Login to GHCR
         env:
-          GH_TOKEN: \${{ secrets.GITHUB_TOKEN }}
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
         run: |
           set -euo pipefail
-          printf '%s' "\${GH_TOKEN}" | sudo podman login ghcr.io \
-            --username "\${GITHUB_ACTOR}" \
+          printf '%s' "${GH_TOKEN}" | sudo podman login ghcr.io \
+            --username "${GITHUB_ACTOR}" \
             --password-stdin
 
       - name: Pull DavCOS images
         env:
-          BASE_IMAGE: \${{ steps.prepare.outputs.base_image }}
-          INSTALL_IMAGE_PAYLOAD: \${{ steps.prepare.outputs.install_image_payload }}
+          BASE_IMAGE: ${{ steps.prepare.outputs.base_image }}
+          INSTALL_IMAGE_PAYLOAD: ${{ steps.prepare.outputs.install_image_payload }}
         run: |
           set -euo pipefail
-          sudo podman pull "\${BASE_IMAGE}"
-          sudo podman pull "\${INSTALL_IMAGE_PAYLOAD}"
+          sudo podman pull "${BASE_IMAGE}"
+          sudo podman pull "${INSTALL_IMAGE_PAYLOAD}"
 
       - name: Build live installer environment
         env:
-          BASE_IMAGE: \${{ steps.prepare.outputs.base_image }}
-          INSTALL_IMAGE_PAYLOAD: \${{ steps.prepare.outputs.install_image_payload }}
+          BASE_IMAGE: ${{ steps.prepare.outputs.base_image }}
+          INSTALL_IMAGE_PAYLOAD: ${{ steps.prepare.outputs.install_image_payload }}
         run: |
           set -euo pipefail
           sudo env TMPDIR=/mnt/podman-storage/tmp podman build \
             --cap-add sys_admin \
             --security-opt label=disable \
-            --build-arg "BASE_IMAGE=\${BASE_IMAGE}" \
-            --build-arg "INSTALL_IMAGE_PAYLOAD=\${INSTALL_IMAGE_PAYLOAD}" \
-            --tag "localhost/davcos-live:\${{ steps.prepare.outputs.tag }}" \
+            --build-arg "BASE_IMAGE=${BASE_IMAGE}" \
+            --build-arg "INSTALL_IMAGE_PAYLOAD=${INSTALL_IMAGE_PAYLOAD}" \
+            --tag "localhost/davcos-live:${{ steps.prepare.outputs.tag }}" \
             installer/
 
       - name: Build Live ISO with Titanoboa
         id: build
         uses: ublue-os/titanoboa@cb43b4bd9a015fa70dd12a92668fb8d928128416
         with:
-          image-ref: localhost/davcos-live:\${{ steps.prepare.outputs.tag }}
-          iso-dest: \${{ github.workspace }}/output/DavCOS-\${{ inputs.variant }}-\${{ steps.prepare.outputs.tag }}-Live.iso
+          image-ref: localhost/davcos-live:${{ steps.prepare.outputs.tag }}
+          iso-dest: ${{ github.workspace }}/output/DavCOS-${{ inputs.variant }}-${{ steps.prepare.outputs.tag }}-Live.iso
 
       - name: Generate checksum
         shell: bash
         env:
-          ISO_PATH: \${{ steps.build.outputs.iso-dest }}
+          ISO_PATH: ${{ steps.build.outputs.iso-dest }}
         run: |
           set -euo pipefail
-          cd "$(dirname "\${ISO_PATH}")"
-          sha256sum "$(basename "\${ISO_PATH}")" | tee SHA256SUMS
+          cd "$(dirname "${ISO_PATH}")"
+          sha256sum "$(basename "${ISO_PATH}")" | tee SHA256SUMS
 
       - name: Upload Live ISO
         uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         with:
-          name: DavCOS-\${{ inputs.variant }}-\${{ steps.prepare.outputs.tag }}-Live-ISO
+          name: DavCOS-${{ inputs.variant }}-${{ steps.prepare.outputs.tag }}-Live-ISO
           path: output/
           if-no-files-found: error
           retention-days: 7

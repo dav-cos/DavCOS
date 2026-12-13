@@ -2,9 +2,9 @@
 
 set -exo pipefail
 
-SCRIPT_DIR="$(cd "$(dirname "\${BASH_SOURCE[0]}")" && pwd)"
-BASE_IMAGE=\${BASE_IMAGE:?}
-INSTALL_IMAGE_PAYLOAD=\${INSTALL_IMAGE_PAYLOAD:?}
+SCRIPT_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
+BASE_IMAGE=${BASE_IMAGE:?}
+INSTALL_IMAGE_PAYLOAD=${INSTALL_IMAGE_PAYLOAD:?}
 
 # Prepare the live environment and make the installation payload available
 # in the container storage embedded in the resulting ISO.
@@ -12,10 +12,10 @@ mkdir -p "$(realpath /root)"
 mount -o remount,rw /proc/sys
 
 if mountpoint -q /usr/lib/containers/storage; then
-    podman save --format oci-archive "\${INSTALL_IMAGE_PAYLOAD}" \
+    podman save --format oci-archive "${INSTALL_IMAGE_PAYLOAD}" \
         | podman load --storage-opt additionalimagestore=''
 else
-    podman pull "\${INSTALL_IMAGE_PAYLOAD}"
+    podman pull "${INSTALL_IMAGE_PAYLOAD}"
 fi
 
 # Apply the Anaconda profile before installing the live-session packages.
@@ -23,18 +23,18 @@ cp -a /src/system_files/. /
 
 # Use a Fedora-signed kernel for Secure Boot compatibility and rebuild the
 # initramfs with the dracut live modules required by Titanoboa.
-"\${SCRIPT_DIR}/titanoboa_hook_preinitramfs.sh"
+"${SCRIPT_DIR}/titanoboa_hook_preinitramfs.sh"
 
 dnf install -y dracut-live
 kernel="$(kernel-install list --json pretty | jq -r '.[] | select(.has_kernel == true) | .version' | head -n1)"
-if [[ -z "\${kernel}" || ! -d "/usr/lib/modules/\${kernel}" ]]; then
+if [[ -z "${kernel}" || ! -d "/usr/lib/modules/${kernel}" ]]; then
     echo "Unable to determine the installed kernel version." >&2
     exit 1
 fi
 
 DRACUT_NO_XATTR=1 dracut -v --force --reproducible --no-hostonly \
     --add "dmsquash-live dmsquash-live-autooverlay" \
-    "/usr/lib/modules/\${kernel}/initramfs.img" "\${kernel}"
+    "/usr/lib/modules/${kernel}/initramfs.img" "${kernel}"
 
 # Configure the KDE live session.
 dnf install -y livesys-scripts
@@ -46,7 +46,7 @@ sed -i 's/^livesys_session=.*/livesys_session=kde/' /etc/sysconfig/livesys
 systemctl enable livesys.service livesys-late.service
 
 # Install Anaconda and configure the bootc installation target.
-"\${SCRIPT_DIR}/titanoboa_hook_postrootfs.sh"
+"${SCRIPT_DIR}/titanoboa_hook_postrootfs.sh"
 
 # Prepare EFI files and Titanoboa metadata.
 dnf install -y grub2-efi-x64-cdboot

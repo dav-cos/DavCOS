@@ -14,17 +14,17 @@ kernel_pkgs=(
     kernel-modules-extra
 )
 
-dnf -y versionlock delete "\${kernel_pkgs[@]}"
-dnf --setopt=protect_running_kernel=False -y remove "\${kernel_pkgs[@]}"
+dnf -y versionlock delete "${kernel_pkgs[@]}"
+dnf --setopt=protect_running_kernel=False -y remove "${kernel_pkgs[@]}"
 rm -rf /usr/lib/modules/*
 dnf -y --repo fedora,updates --setopt=tsflags=noscripts install kernel kernel-core
 
 kernel="$(find /usr/lib/modules -mindepth 1 -maxdepth 1 -type d -printf '%f\n' | head -n1)"
-if [[ -z "\${kernel}" ]]; then
+if [[ -z "${kernel}" ]]; then
     echo "Fedora kernel installation did not create a module directory." >&2
     exit 1
 fi
-depmod "\${kernel}"
+depmod "${kernel}"
 
 # The standard DavCOS live environment is used for both ISO variants.
 # Keep NVIDIA firmware available for machines using the Nouveau driver.
