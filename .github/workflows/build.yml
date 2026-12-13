@@ -52,7 +52,7 @@ jobs:
       VARIANT: ${{ matrix.variant }}
       IMAGE_NAME: ${{ matrix.image_name }}
       CONTAINERFILE: ${{ matrix.containerfile }}
-      PROMOTE_STABLE: ${{ github.event_name == 'workflow_dispatch' && inputs.promote-stable || false }}
+      PROMOTE_STABLE: ${{ github.event_name == 'workflow_dispatch' && github.ref_name == 'main' && inputs.promote-stable || false }}
 
     steps:
       - name: Checkout
@@ -113,6 +113,7 @@ jobs:
             .
 
       - name: Generate build tags
+        if: github.event_name != 'pull_request'
         id: gen-build-tags
         shell: bash
         run: |
@@ -137,6 +138,7 @@ jobs:
           echo "alias_tags=${alias_tags}" >> "${GITHUB_OUTPUT}"
 
       - name: Tag image
+        if: github.event_name != 'pull_request'
         env:
           ALIAS_TAGS: ${{ steps.gen-build-tags.outputs.alias_tags }}
         run: |

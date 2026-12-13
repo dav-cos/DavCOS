@@ -30,13 +30,14 @@ on:
       - main
     paths:
       - "disk_config/disk.toml"
-      - "disk_config/iso.toml"
+      - "disk_config/iso-kde.toml"
+      - "disk_config/iso-gnome.toml"
       - ".github/workflows/build-disk.yml"
 
 env:
   IMAGE_REGISTRY: "ghcr.io/${{ github.repository_owner }}"
   IMAGE_NAME: ${{ inputs.variant == 'nvidia' && 'davcos-nvidia' || 'davcos' }}
-  DEFAULT_TAG: "latest"
+  DEFAULT_TAG: ${{ github.ref_name == 'dev' && 'develop' || 'latest' }}
   BIB_IMAGE: "quay.io/centos-bootc/bootc-image-builder:latest"
 
 concurrency:
@@ -68,10 +69,19 @@ jobs:
         shell: bash
         run: |
           set -euo pipefail
-          DISK_TYPE="$(echo "${{ matrix.disk-type }}" | tr ' ' '-')"
           echo "IMAGE_REGISTRY=${IMAGE_REGISTRY,,}" >> "${GITHUB_ENV}"
-          echo "IMAGE_NAME=${IMAGE_NAME}" >> "${GITHUB_ENV}"
-          echo "DISK_TYPE=${DISK_TYPE}" >> "${GITHUB_ENV}"
+          echo "IMAGE_NAME=${IMAGE_NAME,,}" >> "${GITHUB_ENV}"
+          if [[ "${{ matrix.disk-type }}" == "anaconda-iso" ]]; then
+            CONFIG_FILE="./disk_config/iso-kde.toml"
+            sed -i "s|__DAVCOS_IMAGE_REF__|${IMAGE_REGISTRY}/${IMAGE_NAME}:${DEFAULT_TAG}|g" "${CONFIG_FILE}"
+            if grep -q '__DAVCOS_IMAGE_REF__' "${CONFIG_FILE}"; then
+              echo "Failed to substitute the DavCOS image reference in ${CONFIG_FILE}" >&2
+              exit 1
+            fi
+          else
+            CONFIG_FILE="./disk_config/disk.toml"
+          fi
+          echo "CONFIG_FILE=${CONFIG_FILE}" >> "${GITHUB_ENV}"
           echo "user_uid=$(id -u)" >> "${GITHUB_OUTPUT}"
           echo "user_gid=$(id -g)" >> "${GITHUB_OUTPUT}"
 
@@ -86,11 +96,12 @@ jobs:
         uses: osbuild/bootc-image-builder-action@028e4d28330efe546229eb9cb52aee78174d2347 # main
         with:
           builder-image: ${{ env.BIB_IMAGE }}
-          config-file: ${{ matrix.disk-type == 'anaconda-iso' && './disk_config/iso.toml' || './disk_config/disk.toml' }}
+          config-file: ${{ env.CONFIG_FILE }}
           image: ${{ env.IMAGE_REGISTRY }}/${{ env.IMAGE_NAME }}:${{ env.DEFAULT_TAG }}
           chown: ${{ steps.prepare.outputs.user_uid }}:${{ steps.prepare.outputs.user_gid }}
           types: ${{ matrix.disk-type }}
-          additional-args: --use-librepo=True --rootfs=btrfs
+          rootfs: btrfs
+          additional-args: --use-librepo=True
 
       - name: Upload disk images and checksums
         if: inputs.upload-to-s3 != true && github.event_name != 'pull_request'
