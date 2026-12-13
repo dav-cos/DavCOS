@@ -47,7 +47,7 @@ concurrency:
 jobs:
   build:
     name: Build ${{ inputs.variant || 'amd' }} disk images
-    runs-on: ${{ inputs.platform == 'arm64' && 'ubuntu-26.04-arm' || 'ubuntu-26.04' }}
+    runs-on: ${{ inputs.platform == 'arm64' && 'ubuntu-24.04-arm' || 'ubuntu-24.04' }}
     strategy:
       fail-fast: false
       matrix:
