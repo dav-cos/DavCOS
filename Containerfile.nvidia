@@ -1,0 +1,25 @@
+# DavCOS NVIDIA image.
+# The base OS is exactly the same Bazzite DX image as the AMD variant.
+# The NVIDIA open kmod RPMs are taken from the matching Universal Blue akmods image.
+
+ARG AKMODS_NVIDIA_IMAGE
+FROM ${AKMODS_NVIDIA_IMAGE} AS akmods_nvidia
+
+FROM scratch AS ctx
+COPY build_files /
+COPY system_files /system_files
+
+FROM ghcr.io/ublue-os/bazzite-dx:stable AS base
+
+FROM base AS davcos_nvidia
+ARG DAVCOS_VARIANT=nvidia
+
+RUN --mount=type=bind,from=ctx,source=/,target=/ctx \
+    --mount=type=bind,from=akmods_nvidia,source=/,target=/akmods \
+    --mount=type=cache,dst=/var/cache \
+    --mount=type=cache,dst=/var/log \
+    --mount=type=tmpfs,dst=/tmp \
+    DAVCOS_VARIANT="${DAVCOS_VARIANT}" /ctx/build.sh \
+    && /ctx/install-nvidia.sh
+
+RUN --network=none bootc container lint

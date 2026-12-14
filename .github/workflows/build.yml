@@ -1,37 +1,60 @@
 ---
-name: Build container image
+name: Build DavCOS images
+
 on:
   pull_request:
     branches:
       - main
   schedule:
-    - cron: '05 10 * * *'  # 10:05am UTC everyday
+    - cron: "05 10 * * 0"
   push:
     branches:
       - main
+      - dev
     paths-ignore:
-      - '**/README.md'
+      - "**/README.md"
   workflow_dispatch:
+    inputs:
+      promote-stable:
+        description: "Also publish the stable tag after this successful build"
+        required: false
+        default: false
+        type: boolean
 
 env:
-  IMAGE_REGISTRY: "ghcr.io/${{ github.repository_owner }}"  # do not edit
+  IMAGE_REGISTRY: "ghcr.io/${{ github.repository_owner }}"
 
 concurrency:
-  group: ${{ github.workflow }}-${{ github.ref || github.run_id }}-${{ inputs.brand_name}}-${{ inputs.stream_name }}
+  group: ${{ github.workflow }}-${{ github.ref || github.run_id }}
   cancel-in-progress: true
 
 jobs:
   build_push:
-    name: Build and push image
+    name: Build ${{ matrix.variant }} image
     runs-on: ubuntu-26.04
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - variant: amd
+            image_name: davcos
+            containerfile: Containerfile
+          - variant: nvidia
+            image_name: davcos-nvidia
+            containerfile: Containerfile.nvidia
 
     permissions:
       contents: read
       packages: write
       id-token: write
 
+    env:
+      VARIANT: ${{ matrix.variant }}
+      IMAGE_NAME: ${{ matrix.image_name }}
+      CONTAINERFILE: ${{ matrix.containerfile }}
+      PROMOTE_STABLE: ${{ github.event_name == 'workflow_dispatch' && github.ref_name == 'main' && inputs.promote-stable || false }}
+
     steps:
-      # These stage versions are pinned by https://github.com/renovatebot/renovate
       - name: Checkout
         uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
 
@@ -39,128 +62,128 @@ jobs:
         uses: ublue-os/remove-unwanted-software@695eb75bc387dbcd9685a8e72d23439d8686cba6
 
       - name: Install just
-        uses: extractions/setup-just@53165ef7e734c5c07cb06b3c8e7b647c5aa16db3 #v4.0.0
+        uses: extractions/setup-just@53165ef7e734c5c07cb06b3c8e7b647c5aa16db3 # v4.0.0
 
-      - name: Check Just Syntax
+      - name: Check Just syntax
+        run: just check
+
+      - name: Prepare image metadata
         shell: bash
         run: |
-          just check
+          set -euo pipefail
+          echo "IMAGE_REGISTRY=${IMAGE_REGISTRY,,}" >> "${GITHUB_ENV}"
+          echo "IMAGE_NAME=${IMAGE_NAME,,}" >> "${GITHUB_ENV}"
+          echo "DEFAULT_TAG=$(just generate-default-tag)" >> "${GITHUB_ENV}"
 
-      - name: Image Name
-        id: image-name
+      - name: Resolve matching NVIDIA akmods image
+        if: matrix.variant == 'nvidia'
+        shell: bash
         run: |
-          IMAGE_NAME=$(just image_name)
+          set -euo pipefail
+          AKMODS_NVIDIA_IMAGE="$(./build_files/get-akmods-image.sh)"
+          echo "AKMODS_NVIDIA_IMAGE=${AKMODS_NVIDIA_IMAGE}" >> "${GITHUB_ENV}"
 
-          echo "IMAGE_NAME=${IMAGE_NAME}" >> $GITHUB_ENV
-
-      - name: Default Tag
-        id: gen-default-tag
+      - name: Build image
+        shell: bash
         run: |
-          DEFAULT_TAG=$(just generate-default-tag)
+          set -euo pipefail
+          BUILD_ARGS=(
+            --build-arg "DAVCOS_VARIANT=${VARIANT}"
+          )
 
-          echo "DEFAULT_TAG=${DEFAULT_TAG}" >> $GITHUB_ENV
+          if [[ "${VARIANT}" == "nvidia" ]]; then
+            BUILD_ARGS+=(
+              --build-arg "AKMODS_NVIDIA_IMAGE=${AKMODS_NVIDIA_IMAGE}"
+            )
+          fi
 
-      - name: Prepare environment
-        run: |
-          # Lowercase the image uri https://github.com/macbre/push-to-ghcr/issues/12
-          echo "IMAGE_REGISTRY=${IMAGE_REGISTRY,,}" >> ${GITHUB_ENV}
-          echo "IMAGE_NAME=${IMAGE_NAME,,}" >> ${GITHUB_ENV}
+          # The NVIDIA resolver has already pulled the exact Bazzite DX base
+          # and matching akmods image. Do not refresh either tag between
+          # kernel detection and the build.
+          PULL_POLICY="newer"
+          if [[ "${VARIANT}" == "nvidia" ]]; then
+            PULL_POLICY="missing"
+          fi
 
-      # This actually builds the container image
-      - name: Build Image
-        id: build-image
-        run: |
-          just build \
-            ${IMAGE_NAME} \
-            ${DEFAULT_TAG}
+          podman build \
+            --pull="${PULL_POLICY}" \
+            --file "${CONTAINERFILE}" \
+            --tag "${IMAGE_NAME}:${DEFAULT_TAG}" \
+            "${BUILD_ARGS[@]}" \
+            .
 
-      # This is optional, this provides smaller delta updates
-      # THIS CI/CD FAILS!
-      # error: Encapsulating: Skopeo copy: skopeo failed: Error: writing blob: adding layer with blob "sha256:..." "sha256:...": no space left on device
-      #- name: Rechunk with rpm-ostree
-      #  id: rechunk
-      #  run: |
-      #    just ostree-rechunk \
-      #      ${IMAGE_NAME} \
-      #      ${DEFAULT_TAG}
-
-      # If you are feeling adventurous, use the new distro agnostic rechunker
-      # https://github.com/coreos/chunkah
-      # You can delete the Rechunk with rpm-ostree portion then if you use this
-      #- name: Rechunk with Chunkah
-      #  id: rechunk
-      #  run: |
-      #    just rechunk \
-      #      ${IMAGE_NAME} \
-      #      ${DEFAULT_TAG}
-
-      - name: Generate Build Tags
+      - name: Generate build tags
+        if: github.event_name != 'pull_request'
         id: gen-build-tags
+        shell: bash
         run: |
-          alias_tags="$(just generate-build-tags \
-                        ${IMAGE_NAME} \
-                        ${DEFAULT_TAG})"
+          set -euo pipefail
+          #alias_tags="$(just generate-build-tags "${IMAGE_NAME}" "${DEFAULT_TAG}")"
 
-          echo "Tags for this Action..."
+          if [[ "${GITHUB_REF_NAME}" == "dev" ]]; then
+            alias_tags="develop"
+          elif [[ "${GITHUB_REF_NAME}" == "main" ]]; then
+            alias_tags="latest"
+          else
+            echo "Unsupported branch: ${GITHUB_REF_NAME}"
+            exit 1
+          fi
+
+          if [[ "${PROMOTE_STABLE}" == "true" ]]; then
+            alias_tags="${alias_tags} stable"
+          fi
+
+          echo "Tags for this build:"
           echo "${alias_tags}"
-          echo "alias_tags=${alias_tags}" >> $GITHUB_OUTPUT
+          echo "alias_tags=${alias_tags}" >> "${GITHUB_OUTPUT}"
 
-      - name: Tag Image
-        id: tag-images
+      - name: Tag image
+        if: github.event_name != 'pull_request'
         env:
           ALIAS_TAGS: ${{ steps.gen-build-tags.outputs.alias_tags }}
         run: |
-          just tag-images \
-            "${IMAGE_NAME}" \
-            "${DEFAULT_TAG}" \
-            "${ALIAS_TAGS}"
+          just tag-images "${IMAGE_NAME}" "${DEFAULT_TAG}" "${ALIAS_TAGS}"
 
-      # These `if` statements are so that pull requests for your custom images do not make it publish any packages under your name without you knowing
-      # They also check if the runner is on the default branch so that things like the merge queue (if you enable it), are going to work
       - name: Login to GitHub Container Registry
+        #if: github.event_name != 'pull_request' && github.ref == format('refs/heads/{0}', github.event.repository.default_branch)
+        if: github.event_name != 'pull_request' && contains(fromJSON('["main","dev"]'), github.ref_name)
         uses: docker/login-action@8aa5831fb8d48d8f76594c7ddde61ae58019f550 # v4.8.0
-        if: github.event_name != 'pull_request' && github.ref == format('refs/heads/{0}', github.event.repository.default_branch)
         with:
           registry: ghcr.io
           username: ${{ github.actor }}
           password: ${{ secrets.GITHUB_TOKEN }}
 
-      - name: Push To GHCR
-        if: github.event_name != 'pull_request' && github.ref == format('refs/heads/{0}', github.event.repository.default_branch)
+      - name: Push image to GHCR
+        #if: github.event_name != 'pull_request' && github.ref == format('refs/heads/{0}', github.event.repository.default_branch)
+        if: github.event_name != 'pull_request' && contains(fromJSON('["main","dev"]'), github.ref_name)
         id: push-image
         env:
           ALIAS_TAGS: ${{ steps.gen-build-tags.outputs.alias_tags }}
+        shell: bash
         run: |
-          set -euox pipefail
+          set -euo pipefail
           for tag in ${ALIAS_TAGS}; do
-            podman push --digestfile=/tmp/digestfile ${IMAGE_NAME}:${tag} ${IMAGE_REGISTRY}/${IMAGE_NAME}:${tag}
+            podman push --digestfile=/tmp/digestfile \
+              "${IMAGE_NAME}:${tag}" \
+              "${IMAGE_REGISTRY}/${IMAGE_NAME}:${tag}"
           done
+          echo "digest=$(cat /tmp/digestfile)" >> "${GITHUB_OUTPUT}"
 
-          digest=$(< /tmp/digestfile)
-
-          echo "digest=${digest}" >> $GITHUB_OUTPUT
-
-      # This section is optional and only needs to be enabled if you plan on distributing
-      # your project for others to consume. You will need to create a public and private key
-      # using Cosign and save the private key as a repository secret in Github for this workflow
-      # to consume. For more details, review the image signing section of the README.
       - name: Install Cosign
+        #if: github.event_name != 'pull_request' && github.ref == format('refs/heads/{0}', github.event.repository.default_branch)
+        if: github.event_name != 'pull_request' && contains(fromJSON('["main","dev"]'), github.ref_name)
         uses: sigstore/cosign-installer@881c63bd87e38389154debd8331404ce7ca8a3ab # v4.1.4
-        if: github.event_name != 'pull_request' && github.ref == format('refs/heads/{0}', github.event.repository.default_branch)
         with:
-          # be careful when upgrading major versions
-          cosign-release: 'v3.1.5'
+          cosign-release: "v3.1.5"
 
-      - name: Sign container image
-        id: sign-image
-        if: github.event_name != 'pull_request' && github.ref == format('refs/heads/{0}', github.event.repository.default_branch)
+      - name: Sign image
+        #if: github.event_name != 'pull_request' && github.ref == format('refs/heads/{0}', github.event.repository.default_branch)
+        if: github.event_name != 'pull_request' && contains(fromJSON('["main","dev"]'), github.ref_name)
         env:
           COSIGN_EXPERIMENTAL: false
           COSIGN_PRIVATE_KEY: ${{ secrets.SIGNING_SECRET }}
           DIGEST: ${{ steps.push-image.outputs.digest }}
         run: |
-          # https://github.com/containers/container-libs/issues/388
-          # https://github.com/coreos/rpm-ostree/issues/5509
-          # use old bundle format, so we can use newer cosign 3.X.X instead of 2.X.X
-          cosign sign -y --new-bundle-format=false --use-signing-config=false --key env://COSIGN_PRIVATE_KEY ${IMAGE_REGISTRY}/${IMAGE_NAME}@${DIGEST}
-
+          cosign sign -y --new-bundle-format=false --use-signing-config=false \
+            --key env://COSIGN_PRIVATE_KEY \
+            "${IMAGE_REGISTRY}/${IMAGE_NAME}@${DIGEST}"

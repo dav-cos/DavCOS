@@ -1,0 +1,2 @@
+# AMD-specific packages.
+# The standard Mesa / AMDGPU stack is inherited from Bazzite DX.

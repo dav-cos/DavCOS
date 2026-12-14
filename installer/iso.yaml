@@ -1,0 +1,11 @@
+label: "DavCOS-Live"
+grub2:
+  default: 0
+  timeout: 5
+  entries:
+    - name: "Start DavCOS Live (KDE Plasma)"
+      linux: "/images/pxeboot/vmlinuz quiet rhgb root=live:CDLABEL=DavCOS-Live enforcing=0 rd.live.image"
+      initrd: "/images/pxeboot/initrd.img"
+    - name: "Start DavCOS Live (Basic Graphics Mode)"
+      linux: "/images/pxeboot/vmlinuz quiet rhgb root=live:CDLABEL=DavCOS-Live enforcing=0 rd.live.image nomodeset"
+      initrd: "/images/pxeboot/initrd.img"
