@@ -135,11 +135,24 @@ jobs:
           cd "$(dirname "${ISO_PATH}")"
           sha256sum "$(basename "${ISO_PATH}")" | tee SHA256SUMS
 
+      - name: Verify ISO artifacts
+        env:
+          ISO_PATH: ${{ steps.build.outputs.iso-dest }}
+        run: |
+          set -euxo pipefail
+          echo "Workspace: ${GITHUB_WORKSPACE}"
+          echo "ISO path: ${ISO_PATH}"
+          ls -lah "$(dirname "${ISO_PATH}")"
+          test -s "${ISO_PATH}"
+          test -s "${GITHUB_WORKSPACE}/output/SHA256SUMS"
+
       - name: Upload Live ISO
         uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         with:
           name: DavCOS-${{ inputs.variant }}-${{ steps.prepare.outputs.tag }}-Live-ISO
-          path: output/
+          path: |
+            ${{ steps.build.outputs.iso-dest }}
+            ${{ github.workspace }}/output/SHA256SUMS
           if-no-files-found: error
           retention-days: 7
           compression-level: 0
