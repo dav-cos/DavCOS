@@ -1,0 +1,5 @@
+---
+name: Build DavCOS Live ISO
+
+on:
+  workflow_dispatch:
