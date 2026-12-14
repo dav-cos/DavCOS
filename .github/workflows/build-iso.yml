@@ -167,3 +167,82 @@ jobs:
           if-no-files-found: error
           retention-days: 7
           compression-level: 0
+
+      - name: Publish Live ISO to MEGA (dev only)
+        if: github.ref == 'refs/heads/dev'
+        shell: bash
+        env:
+          ISO_PATH: ${{ steps.package-iso.outputs.iso_path }}
+          VARIANT: ${{ inputs.variant }}
+          RCLONE_CONFIG_MEGA_UNIVR_TYPE: mega
+          RCLONE_CONFIG_MEGA_UNIVR_USER: ${{ secrets.MEGA_USER }}
+          RCLONE_CONFIG_MEGA_UNIVR_PASS: ${{ secrets.MEGA_PASS_OBSCURED }}
+          RCLONE_CONFIG_MEGA_UNIVR_SESSION_ID: ${{ secrets.MEGA_SESSION_ID }}
+          RCLONE_CONFIG_MEGA_UNIVR_MASTER_KEY: ${{ secrets.MEGA_MASTER_KEY }}
+        run: |
+          set -euo pipefail
+          cd "${RUNNER_TEMP}"
+          curl -fsSLO https://downloads.rclone.org/v1.76.1/SHA256SUMS
+          curl -fsSLO https://downloads.rclone.org/v1.76.1/rclone-v1.76.1-linux-amd64.zip
+          grep -E '^[0-9a-f]{64}  rclone-v1.76.1-linux-amd64.zip SHA256SUMS | sha256sum --check -
+          unzip -q rclone-v1.76.1-linux-amd64.zip
+          sudo install -m 0755 rclone-v1.76.1-linux-amd64/rclone /usr/local/bin/rclone
+
+          test -s "${ISO_PATH}"
+          ISO_NAME="DavCOS-${VARIANT}-develop-Live.iso"
+          CHECKSUM_NAME="${ISO_NAME}.sha256"
+          REMOTE_DIR="mega_univr:DavCOS/dev"
+          CHECKSUM_FILE="${RUNNER_TEMP}/${CHECKSUM_NAME}"
+          RUN_SUFFIX="${GITHUB_RUN_ID}-${GITHUB_RUN_ATTEMPT}"
+          TEMP_ISO="${REMOTE_DIR}/.${ISO_NAME}.${RUN_SUFFIX}.uploading"
+          TEMP_CHECKSUM="${REMOTE_DIR}/.${CHECKSUM_NAME}.${RUN_SUFFIX}.uploading"
+
+          sha256sum "${ISO_PATH}" | awk -v name="${ISO_NAME}" '{print 
+      - name: Upload Live ISO
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: DavCOS-${{ inputs.variant }}-${{ steps.prepare.outputs.tag }}-Live-ISO
+          path: ${{ steps.package-iso.outputs.iso_upload_dir }}/
+          if-no-files-found: error
+          retention-days: 7
+          compression-level: 0
+ "  " name}' > "${CHECKSUM_FILE}"
+          ISO_SIZE="$(stat -c '%s' "${ISO_PATH}")"
+          CHECKSUM_SIZE="$(stat -c '%s' "${CHECKSUM_FILE}")"
+
+          rclone mkdir "${REMOTE_DIR}"
+          rclone copyto "${ISO_PATH}" "${TEMP_ISO}" --stats 30s
+          rclone copyto "${CHECKSUM_FILE}" "${TEMP_CHECKSUM}"
+
+          rclone lsjson "${REMOTE_DIR}" --files-only > "${RUNNER_TEMP}/mega-temp-files.json"
+          jq -e --arg name "$(basename "${TEMP_ISO}")" --argjson size "${ISO_SIZE}" '
+            [.[] | select(.Name == $name)] as $m | ($m | length) == 1 and $m[0].Size == $size
+          ' "${RUNNER_TEMP}/mega-temp-files.json" >/dev/null
+          jq -e --arg name "$(basename "${TEMP_CHECKSUM}")" --argjson size "${CHECKSUM_SIZE}" '
+            [.[] | select(.Name == $name)] as $m | ($m | length) == 1 and $m[0].Size == $size
+          ' "${RUNNER_TEMP}/mega-temp-files.json" >/dev/null
+
+          # Replace only this variant's previous stable objects after both uploads verify.
+          rclone deletefile "${REMOTE_DIR}/${ISO_NAME}" || true
+          rclone moveto "${TEMP_ISO}" "${REMOTE_DIR}/${ISO_NAME}"
+          rclone deletefile "${REMOTE_DIR}/${CHECKSUM_NAME}" || true
+          rclone moveto "${TEMP_CHECKSUM}" "${REMOTE_DIR}/${CHECKSUM_NAME}"
+
+          rclone lsjson "${REMOTE_DIR}" --files-only > "${RUNNER_TEMP}/mega-final-files.json"
+          jq -e --arg name "${ISO_NAME}" --argjson size "${ISO_SIZE}" '
+            [.[] | select(.Name == $name)] as $m | ($m | length) == 1 and $m[0].Size == $size
+          ' "${RUNNER_TEMP}/mega-final-files.json" >/dev/null
+          jq -e --arg name "${CHECKSUM_NAME}" --argjson size "${CHECKSUM_SIZE}" '
+            [.[] | select(.Name == $name)] as $m | ($m | length) == 1 and $m[0].Size == $size
+          ' "${RUNNER_TEMP}/mega-final-files.json" >/dev/null
+
+          ISO_URL="$(rclone link "${REMOTE_DIR}/${ISO_NAME}" | tail -n 1)"
+          CHECKSUM_URL="$(rclone link "${REMOTE_DIR}/${CHECKSUM_NAME}" | tail -n 1)"
+          {
+            echo "### MEGA upload (branch dev)"
+            echo ""
+            echo "- ISO: [${ISO_NAME}](${ISO_URL})"
+            echo "- SHA-256: [${CHECKSUM_NAME}](${CHECKSUM_URL})"
+            echo ""
+            echo "Remote size checks passed. After download, verify with sha256sum --check."
+          } >> "${GITHUB_STEP_SUMMARY}"
