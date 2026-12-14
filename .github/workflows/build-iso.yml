@@ -184,7 +184,7 @@ jobs:
           cd "${RUNNER_TEMP}"
           curl -fsSLO https://downloads.rclone.org/v1.76.1/SHA256SUMS
           curl -fsSLO https://downloads.rclone.org/v1.76.1/rclone-v1.76.1-linux-amd64.zip
-          grep -E '^[0-9a-f]{64}  rclone-v1.76.1-linux-amd64.zip SHA256SUMS | sha256sum --check -
+          grep -E '^[0-9a-f]{64}  rclone-v1.76.1-linux-amd64.zip$' SHA256SUMS | sha256sum --check -
           unzip -q rclone-v1.76.1-linux-amd64.zip
           sudo install -m 0755 rclone-v1.76.1-linux-amd64/rclone /usr/local/bin/rclone
 
@@ -197,16 +197,7 @@ jobs:
           TEMP_ISO="${REMOTE_DIR}/.${ISO_NAME}.${RUN_SUFFIX}.uploading"
           TEMP_CHECKSUM="${REMOTE_DIR}/.${CHECKSUM_NAME}.${RUN_SUFFIX}.uploading"
 
-          sha256sum "${ISO_PATH}" | awk -v name="${ISO_NAME}" '{print 
-      - name: Upload Live ISO
-        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
-        with:
-          name: DavCOS-${{ inputs.variant }}-${{ steps.prepare.outputs.tag }}-Live-ISO
-          path: ${{ steps.package-iso.outputs.iso_upload_dir }}/
-          if-no-files-found: error
-          retention-days: 7
-          compression-level: 0
- "  " name}' > "${CHECKSUM_FILE}"
+          sha256sum "${ISO_PATH}" | awk -v name="${ISO_NAME}" '{print $1 "  " name}' > "${CHECKSUM_FILE}"
           ISO_SIZE="$(stat -c '%s' "${ISO_PATH}")"
           CHECKSUM_SIZE="$(stat -c '%s' "${CHECKSUM_FILE}")"
 
