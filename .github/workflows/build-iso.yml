@@ -213,10 +213,16 @@ jobs:
             [.[] | select(.Name == $name)] as $m | ($m | length) == 1 and $m[0].Size == $size
           ' "${RUNNER_TEMP}/mega-temp-files.json" >/dev/null
 
-          # Replace only this variant's previous stable objects after both uploads verify.
-          rclone deletefile "${REMOTE_DIR}/${ISO_NAME}" || true
+          # Remove existing stable objects only when present. Do not mask deletion errors:
+          # MEGA permits duplicate names, which would make the public path ambiguous.
+          if jq -e --arg name "${ISO_NAME}" '[.[] | select(.Name == $name)] | length > 0' "${RUNNER_TEMP}/mega-temp-files.json" >/dev/null; then
+            rclone deletefile "${REMOTE_DIR}/${ISO_NAME}"
+          fi
           rclone moveto "${TEMP_ISO}" "${REMOTE_DIR}/${ISO_NAME}"
-          rclone deletefile "${REMOTE_DIR}/${CHECKSUM_NAME}" || true
+
+          if jq -e --arg name "${CHECKSUM_NAME}" '[.[] | select(.Name == $name)] | length > 0' "${RUNNER_TEMP}/mega-temp-files.json" >/dev/null; then
+            rclone deletefile "${REMOTE_DIR}/${CHECKSUM_NAME}"
+          fi
           rclone moveto "${TEMP_CHECKSUM}" "${REMOTE_DIR}/${CHECKSUM_NAME}"
 
           rclone lsjson "${REMOTE_DIR}" --files-only > "${RUNNER_TEMP}/mega-final-files.json"
