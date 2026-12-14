@@ -32,8 +32,8 @@ jobs:
 
       - name: Maximize build space
         uses: ublue-os/remove-unwanted-software@695eb75bc387dbcd9685a8e72d23439d8686cba6
-        with:
-          remove-codeql: true
+        #with:
+        #  extra-squeeze: true
 
       - name: Mount container storage BTRFS loopback
         shell: bash
@@ -115,6 +115,9 @@ jobs:
             --build-arg "INSTALL_IMAGE_PAYLOAD=${INSTALL_IMAGE_PAYLOAD}" \
             --tag "localhost/davcos-live:${{ steps.prepare.outputs.tag }}" \
             installer/
+
+      - name: Prepare ISO output directory
+        run: mkdir -p "${GITHUB_WORKSPACE}/output"
 
       - name: Build Live ISO with Titanoboa
         id: build
