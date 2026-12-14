@@ -1,4 +1,4 @@
-# image-template
+# DavCOS
 
 This repository is meant to be a template for building your own custom [bootc](https://github.com/bootc-dev/bootc) image. This template is the recommended way to make customizations to any image published by the Universal Blue Project.
 
@@ -354,3 +354,25 @@ These are images derived from this template (or similar enough to this template)
 - [Homer](https://github.com/bketelsen/homer/)
 - [Amy OS](https://github.com/astrovm/amyos)
 - [VeneOS](https://github.com/Venefilyn/veneos)
+
+
+## DavCOS Live ISO e pubblicazione MEGA
+
+Il workflow **Build DavCOS Live ISO** genera una Live ISO KDE con il payload di installazione AMD o NVIDIA selezionato. ISO e checksum SHA-256 sono conservati anche come artefatto GitHub per 7 giorni.
+
+Per il momento il caricamento su MEGA viene eseguito **soltanto quando il workflow parte dal branch `dev`**. I file sono mantenuti nella cartella `DavCOS/dev` dell'account configurato, con un nome stabile per variante:
+
+- `DavCOS-amd-develop-Live.iso` e `DavCOS-amd-develop-Live.iso.sha256`
+- `DavCOS-nvidia-develop-Live.iso` e `DavCOS-nvidia-develop-Live.iso.sha256`
+
+Ogni esecuzione aggiorna soltanto la variante selezionata. Il workflow carica prima file temporanei, ne controlla le dimensioni e poi sostituisce i file stabili. I link di download sono riportati nel riepilogo della run GitHub Actions. La pubblicazione da `main` resta disabilitata fino alla verifica del flusso su `dev`.
+
+Configurare in **Settings → Secrets and variables → Actions** i repository secrets `MEGA_USER`, `MEGA_PASS_OBSCURED`, `MEGA_SESSION_ID` e `MEGA_MASTER_KEY`. Non inserire mai questi valori nel repository.
+
+Il backend MEGA di rclone non fornisce hash remoti: il workflow controlla le dimensioni degli oggetti e carica il checksum SHA-256 come file separato. Dopo aver scaricato entrambi i file, verificare l'ISO con:
+
+```bash
+sha256sum --check DavCOS-amd-develop-Live.iso.sha256
+```
+
+Per l'ISO NVIDIA usare il corrispondente file `.sha256`.
