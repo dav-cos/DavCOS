@@ -78,7 +78,11 @@ The replacement is based on the upstream [Titanoboa](https://github.com/ublue-os
 
 The NVIDIA Live ISO currently uses the common AMD/Mesa live environment and embeds the NVIDIA DavCOS image as its installation payload. This separates the live desktop from the system installed on disk; NVIDIA-specific live-session behavior still requires hardware validation.
 
-The Live ISO workflow is separate from the QCOW2 workflow. It is not part of the automatic OCI image build and must be dispatched manually. Artifacts are retained for 7 days.
+The Live ISO workflow is separate from the QCOW2 workflow. It is not part of the automatic OCI image build and must be dispatched manually. GitHub artifacts are retained for 7 days.
+
+When dispatched from `dev`, the workflow also publishes the selected variant to MEGA. Stable filenames are `DavCOS-amd-develop-Live.iso` and `DavCOS-nvidia-develop-Live.iso`, each accompanied by a `.sha256` sidecar in `DavCOS/dev/`. Only the selected variant is replaced. Uploads are staged under temporary names, checked by remote file size, and then moved to the stable names. MEGA download links are written to the GitHub Actions run summary. Publishing from `main` is intentionally disabled until the `dev` workflow has been validated.
+
+The MEGA remote is configured through the repository secrets `MEGA_USER`, `MEGA_PASS_OBSCURED`, `MEGA_SESSION_ID` and `MEGA_MASTER_KEY`, exposed to rclone as `RCLONE_CONFIG_MEGA_UNIVR_*`. The workflow uses rclone 1.76.1. Since the rclone MEGA backend does not expose hashes, it verifies remote sizes and publishes the local SHA-256 checksum as a sidecar file.
 
 ### Live ISO validation
 
@@ -90,4 +94,4 @@ The workflow build is only the first validation step. Before considering the ins
 4. Repeat with the NVIDIA payload, then test on the RTX 5080 laptop (display output, driver initialization and Secure Boot).
 5. Verify the installer works with Secure Boot enabled and disabled.
 
-No successful Live ISO build or hardware installation has been claimed yet.
+A Live ISO build has completed successfully. This validates the image-generation pipeline only; booting the ISO, running Anaconda, installing the payload and testing on physical hardware remain outstanding.
