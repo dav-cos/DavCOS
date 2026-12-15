@@ -18,8 +18,9 @@ else
     podman pull "${INSTALL_IMAGE_PAYLOAD}"
 fi
 
-# Apply the Anaconda profile before installing the live-session packages.
+# Apply the Anaconda profile and live-session systemd units.
 cp -a /src/system_files/. /
+systemctl enable davcos-live-overlay.service
 
 # Use a Fedora-signed kernel for Secure Boot compatibility and rebuild the
 # initramfs with the dracut live modules required by Titanoboa.
@@ -66,13 +67,11 @@ mkdir -p /var/tmp
 cat >/etc/systemd/system/var-tmp.mount <<'EOF'
 [Unit]
 Description=Large tmpfs for /var/tmp in the live environment
-
 [Mount]
 What=tmpfs
 Where=/var/tmp
 Type=tmpfs
 Options=size=50%%,nr_inodes=1m,x-systemd.graceful-option=usrquota
-
 [Install]
 WantedBy=local-fs.target
 EOF
