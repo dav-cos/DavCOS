@@ -168,12 +168,13 @@ jobs:
           retention-days: 7
           compression-level: 0
 
-      - name: Publish Live ISO to MEGA (dev only)
-        if: github.ref == 'refs/heads/dev'
+      - name: Publish Live ISO to MEGA
+        if: github.ref == 'refs/heads/dev' || github.ref == 'refs/heads/main'
         shell: bash
         env:
           ISO_PATH: ${{ steps.package-iso.outputs.iso_path }}
           VARIANT: ${{ inputs.variant }}
+          TAG: ${{ steps.prepare.outputs.tag }}
           RCLONE_CONFIG_MEGA_UNIVR_TYPE: mega
           RCLONE_CONFIG_MEGA_UNIVR_USER: ${{ secrets.MEGA_USER }}
           RCLONE_CONFIG_MEGA_UNIVR_PASS: ${{ secrets.MEGA_PASS_OBSCURED }}
@@ -189,9 +190,9 @@ jobs:
           sudo install -m 0755 rclone-v1.76.1-linux-amd64/rclone /usr/local/bin/rclone
 
           test -s "${ISO_PATH}"
-          ISO_NAME="DavCOS-${VARIANT}-develop-Live.iso"
+          ISO_NAME="DavCOS-${VARIANT}-${TAG}-Live.iso"
           CHECKSUM_NAME="${ISO_NAME}.sha256"
-          REMOTE_DIR="mega_univr:DavCOS/dev"
+          REMOTE_DIR="mega_univr:DavCOS/${TAG}"
           CHECKSUM_FILE="${RUNNER_TEMP}/${CHECKSUM_NAME}"
           RUN_SUFFIX="${GITHUB_RUN_ID}-${GITHUB_RUN_ATTEMPT}"
           TEMP_ISO="${REMOTE_DIR}/.${ISO_NAME}.${RUN_SUFFIX}.uploading"
@@ -236,7 +237,7 @@ jobs:
           ISO_URL="$(rclone link "${REMOTE_DIR}/${ISO_NAME}" | tail -n 1)"
           CHECKSUM_URL="$(rclone link "${REMOTE_DIR}/${CHECKSUM_NAME}" | tail -n 1)"
           {
-            echo "### MEGA upload (branch dev)"
+            echo "### MEGA upload (branch ${GITHUB_REF_NAME}, tag ${TAG})"
             echo ""
             echo "- ISO: [${ISO_NAME}](${ISO_URL})"
             echo "- SHA-256: [${CHECKSUM_NAME}](${CHECKSUM_URL})"
