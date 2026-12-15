@@ -46,4 +46,4 @@ See [docs/DAVCOS-IMPLEMENTATION.md](docs/DAVCOS-IMPLEMENTATION.md) for implement
 
 ## Status
 
-The AMD and NVIDIA Live ISO pipelines have generated and published images. UEFI boot, including Secure Boot, has been tested in a virtual machine. Anaconda startup and installation are still under validation. The Live ISO disables Steam autostart to prevent runtime downloads from filling the writable overlay; the rebuilt ISO still needs validation.
+The AMD and NVIDIA Live ISO pipelines have generated and published images. UEFI boot, including Secure Boot, has been tested in a virtual machine. Anaconda now starts, but installation is still under validation; the current issue is a missing Kickstart post-script, which is being added to the Live ISO. Steam autostart is disabled in the Live environment to prevent runtime downloads from filling the writable overlay.
