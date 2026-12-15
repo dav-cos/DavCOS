@@ -17,7 +17,7 @@ Both images derive from `ghcr.io/ublue-os/bazzite-dx:stable`. The NVIDIA variant
 - **Build DavCOS disk images** generates the configured disk images, including QCOW2.
 - **Build DavCOS Live ISO** manually generates a KDE Plasma Live ISO. Its `variant` input selects the AMD or NVIDIA installation payload.
 
-The Live ISO uses a shared AMD/Mesa live environment. The selected DavCOS OCI image is embedded in the ISO and installed through Anaconda. The installer is configured for BTRFS.
+The Live ISO uses a shared AMD/Mesa live environment. The selected DavCOS OCI image is embedded in the ISO and installed through Anaconda. The installer is configured for BTRFS. Steam's automatic desktop-session startup is disabled in the Live environment to prevent runtime downloads from exhausting the temporary writable overlay; Steam remains part of the installed DavCOS payload.
 
 ## Live ISO and MEGA publishing
 
@@ -46,4 +46,4 @@ See [docs/DAVCOS-IMPLEMENTATION.md](docs/DAVCOS-IMPLEMENTATION.md) for implement
 
 ## Status
 
-The AMD and NVIDIA Live ISO pipelines have generated and published images. UEFI boot, including Secure Boot, has been tested in a virtual machine. Anaconda startup and installation are still under validation; the live overlay capacity and a missing libblockdev multipath plugin are being addressed.
+The AMD and NVIDIA Live ISO pipelines have generated and published images. UEFI boot, including Secure Boot, has been tested in a virtual machine. Anaconda startup and installation are still under validation. The Live ISO disables Steam autostart to prevent runtime downloads from filling the writable overlay; the rebuilt ISO still needs validation.
