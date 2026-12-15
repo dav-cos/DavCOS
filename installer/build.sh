@@ -20,6 +20,11 @@ fi
 
 # Apply the Anaconda profile and live-session systemd units.
 cp -a /src/system_files/. /
+
+# Prevent Steam from downloading its runtime in the live session.
+# This affects only the Live ISO environment; the installed payload is unchanged.
+rm -f /etc/xdg/autostart/steam.desktop
+
 systemctl enable davcos-live-overlay.service
 
 # Use a Fedora-signed kernel for Secure Boot compatibility and rebuild the
