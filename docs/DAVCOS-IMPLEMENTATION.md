@@ -71,7 +71,7 @@ The replacement is based on the upstream [Titanoboa](https://github.com/ublue-os
 - `.github/workflows/build-iso.yml` builds the Live ISO manually from `dev` or `main`.
 - `installer/Containerfile` and `installer/build.sh` create the live KDE environment from the AMD DavCOS image.
 - `installer/titanoboa_hook_preinitramfs.sh` replaces the image kernel with a Fedora kernel and prepares the live initramfs.
-- `installer/titanoboa_hook_postrootfs.sh` installs Anaconda and configures the selected OCI image as the bootc installation payload. It also installs `libblockdev-mpath`, which provides Anaconda's multipath plugin library (`libbd_mpath.so.3`).
+- `installer/titanoboa_hook_postrootfs.sh` installs Anaconda and configures the selected OCI image as the bootc installation payload. It also installs `libblockdev-mpath`, which provides Anaconda's multipath plugin library (`libbd_mpath.so.3`). The hook includes the `set-user-home.ks`, `disable-fedora-flatpak.ks`, `restore-selinux-labels.ks`, and `set-vconsole-keymap.ks` Kickstart post-scripts. These files are supplied under `installer/system_files/usr/share/anaconda/post-scripts/`; a `%pre` section creates the log directory used by the scripts.
 - `installer/system_files/etc/anaconda/profile.d/davcos.conf` configures Anaconda to use BTRFS.
 - `installer/system_files/etc/systemd/system/davcos-live-overlay.service` increases the live `/run` tmpfs limit to 3 GiB during early system initialization. Dracut places the temporary OverlayFS upper layer in `/run/overlayfs`; without additional capacity, the live root filesystem can become full before Anaconda starts.
 - `installer/build.sh` installs and enables the overlay capacity service in the live image.
