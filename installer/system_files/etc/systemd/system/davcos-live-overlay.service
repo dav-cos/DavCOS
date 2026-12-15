@@ -1,0 +1,14 @@
+[Unit]
+Description=Increase writable space for the DavCOS live OverlayFS
+DefaultDependencies=no
+After=systemd-remount-fs.service
+Before=sysinit.target
+ConditionPathIsMountPoint=/run
+
+[Service]
+Type=oneshot
+ExecStart=/usr/bin/mount -o remount,size=3G /run
+RemainAfterExit=yes
+
+[Install]
+WantedBy=sysinit.target
