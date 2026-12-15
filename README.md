@@ -23,12 +23,12 @@ La Live ISO usa un ambiente live comune AMD/Mesa. Il payload selezionato viene i
 
 Avvia **Build DavCOS Live ISO** dalla scheda Actions, scegliendo `amd` oppure `nvidia`. ISO e checksum SHA-256 sono conservati come artefatto GitHub per 7 giorni.
 
-Per il momento il caricamento MEGA è attivo **soltanto quando il workflow viene eseguito dal branch `dev`**. I file vengono salvati in `DavCOS/dev/` con nomi distinti:
+Il caricamento MEGA è attivo quando il workflow viene eseguito da `dev` oppure da `main`. La destinazione dipende automaticamente dal branch:
 
-- `DavCOS-amd-develop-Live.iso` e `DavCOS-amd-develop-Live.iso.sha256`
-- `DavCOS-nvidia-develop-Live.iso` e `DavCOS-nvidia-develop-Live.iso.sha256`
+- `dev` → `DavCOS/develop/`, con nomi `DavCOS-amd-develop-Live.iso` e `DavCOS-nvidia-develop-Live.iso` (più i rispettivi file `.sha256`).
+- `main` → `DavCOS/latest/`, con nomi `DavCOS-amd-latest-Live.iso` e `DavCOS-nvidia-latest-Live.iso` (più i rispettivi file `.sha256`).
 
-Ogni run aggiorna soltanto la variante selezionata. Il workflow carica prima file temporanei, ne verifica le dimensioni remote e poi li sposta sui nomi stabili. I link MEGA sono riportati nel riepilogo della run GitHub Actions. La pubblicazione da `main` resta disabilitata fino alla validazione del flusso su `dev`.
+Ogni run aggiorna soltanto la variante selezionata nella cartella del proprio branch/tag, senza modificare l'altra variante né i file dell'altro branch. Il workflow carica prima file temporanei, ne verifica le dimensioni remote e poi li sposta sui nomi stabili. I link MEGA sono riportati nel riepilogo della run GitHub Actions.
 
 Configurare in **Settings → Secrets and variables → Actions** questi repository secrets:
 
@@ -42,10 +42,10 @@ Non inserire mai questi valori nel repository o nei log. La sessione salvata per
 Il backend MEGA di rclone non fornisce hash remoti: il workflow controlla le dimensioni e carica il checksum SHA-256 come file separato. Dopo il download, verifica l'ISO con:
 
 ```bash
-sha256sum --check DavCOS-amd-develop-Live.iso.sha256
+sha256sum --check DavCOS-amd-latest-Live.iso.sha256
 ```
 
-Per l'ISO NVIDIA usa il corrispondente file `.sha256`.
+Per l'ISO NVIDIA usa il corrispondente file `.sha256`. Per le build di sviluppo, sostituisci `latest` con `develop` nel nome del file.
 
 ## Documentazione
 
