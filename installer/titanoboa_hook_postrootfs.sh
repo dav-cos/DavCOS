@@ -26,6 +26,10 @@ echo "DavCOS release ${VERSION_ID:-unknown}" >/etc/system-release
 # not depend on downloading the payload again.
 cat >>/usr/share/anaconda/interactive-defaults.ks <<EOF
 
+%pre --erroronfail
+mkdir -p /tmp/anacoda_custom_logs
+%end
+
 bootc --source-imgref=containers-storage:${INSTALL_IMAGE_PAYLOAD} --target-imgref=${INSTALL_IMAGE_PAYLOAD}
 bootloader --append "rootflags=compress=zstd:1"
 
