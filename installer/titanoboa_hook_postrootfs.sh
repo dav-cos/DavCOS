@@ -11,6 +11,7 @@ PACKAGES=(
     libblockdev-btrfs
     libblockdev-lvm
     libblockdev-dm
+    libblockdev-mpath
     udisks2-btrfs
     gparted
 )
