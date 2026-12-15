@@ -80,7 +80,7 @@ The NVIDIA Live ISO currently uses the common AMD/Mesa live environment and embe
 
 The Live ISO workflow is separate from the QCOW2 workflow. It is not part of the automatic OCI image build and must be dispatched manually. GitHub artifacts are retained for 7 days.
 
-When dispatched from `dev`, the workflow also publishes the selected variant to MEGA. Stable filenames are `DavCOS-amd-develop-Live.iso` and `DavCOS-nvidia-develop-Live.iso`, each accompanied by a `.sha256` sidecar in `DavCOS/dev/`. Only the selected variant is replaced. Uploads are staged under temporary names, checked by remote file size, and then moved to the stable names. MEGA download links are written to the GitHub Actions run summary. Publishing from `main` is intentionally disabled until the `dev` workflow has been validated.
+When dispatched from `dev` or `main`, the workflow also publishes the selected variant to MEGA. The branch determines the destination and tag: `dev` publishes to `DavCOS/develop/` using `develop` filenames, while `main` publishes to `DavCOS/latest/` using `latest` filenames. The stable names are `DavCOS-amd-${TAG}-Live.iso` and `DavCOS-nvidia-${TAG}-Live.iso`, each accompanied by a `.sha256` sidecar. Only the selected variant in the current branch's destination is replaced; the other variant and the other branch's files are left untouched. Uploads are staged under temporary names, checked by remote file size, and then moved to the stable names. MEGA download links are written to the GitHub Actions run summary. The workflow derives `${TAG}` from the same branch-to-tag mapping used to select the GHCR images (`dev` → `develop`, `main` → `latest`).
 
 The MEGA remote is configured through the repository secrets `MEGA_USER`, `MEGA_PASS_OBSCURED`, `MEGA_SESSION_ID` and `MEGA_MASTER_KEY`, exposed to rclone as `RCLONE_CONFIG_MEGA_UNIVR_*`. The workflow uses rclone 1.76.1. Since the rclone MEGA backend does not expose hashes, it verifies remote sizes and publishes the local SHA-256 checksum as a sidecar file.
 
@@ -94,4 +94,4 @@ The workflow build is only the first validation step. Before considering the ins
 4. Repeat with the NVIDIA payload, then test on the RTX 5080 laptop (display output, driver initialization and Secure Boot).
 5. Verify the installer works with Secure Boot enabled and disabled.
 
-A Live ISO build has completed successfully. This validates the image-generation pipeline only; booting the ISO, running Anaconda, installing the payload and testing on physical hardware remain outstanding.
+A Live ISO build has completed successfully for both variants and MEGA uploads have been verified from `dev`. The `main` → `latest` MEGA publishing path must still be exercised after this workflow update. This validates image generation and upload only; booting the ISO, running Anaconda, installing the payload and testing on physical hardware remain outstanding.
