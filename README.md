@@ -16,6 +16,7 @@ Both images derive from `ghcr.io/ublue-os/bazzite-dx:stable`. The NVIDIA variant
 - **Build DavCOS images** builds and publishes the OCI images to GHCR.
 - **Build DavCOS disk images** generates the configured disk images, including QCOW2.
 - **Build DavCOS Live ISO** manually generates a KDE Plasma Live ISO. Its `variant` input selects the AMD or NVIDIA installation payload.
+- **Test CachyOS kernel integration** builds an isolated, unpublished test image from `dev` to validate CachyOS installation, MOK kernel signing, and the bootc single-kernel layout. It does not publish or modify the production images.
 
 The Live ISO uses a shared AMD/Mesa live environment. The selected DavCOS OCI image is embedded in the ISO and installed through Anaconda. The installer is configured for BTRFS. Steam's automatic desktop-session startup is disabled in the Live environment to prevent runtime downloads from exhausting the temporary writable overlay; Steam remains part of the installed DavCOS payload.
 
@@ -48,4 +49,4 @@ See [docs/DAVCOS-IMPLEMENTATION.md](docs/DAVCOS-IMPLEMENTATION.md) for implement
 
 The AMD and NVIDIA Live ISO pipelines have completed successfully, and their ISO uploads to MEGA have been verified. Both variants have been booted in a UEFI virtual machine with Secure Boot enabled, installed successfully, and confirmed to complete their first boot from disk. BTRFS is used for installation.
 
-The image workflow now validates that the Secure Boot signing key matches the public MOK certificate and that the Cosign private key matches the committed public key before publishing. The CachyOS kernel, alternate-kernel boot integration, and CachyOS-targeted NVIDIA Open Kernel Module build are not yet enabled. Remaining validation includes testing the NVIDIA image on the MSI RTX 5080 laptop, checking BTRFS snapshot and rollback behavior, and completing the kernel and Secure Boot integration.
+The image workflow now validates that the Secure Boot signing key matches the public MOK certificate and that the Cosign private key matches the committed public key before publishing. An isolated CachyOS kernel test workflow has been added; it is separate from the production image pipelines. The CachyOS kernel is not yet enabled in production, and alternate-kernel boot integration and the CachyOS-targeted NVIDIA Open Kernel Module build remain pending. Remaining validation includes testing the NVIDIA image on the MSI RTX 5080 laptop, checking BTRFS snapshot and rollback behavior, and completing the kernel and Secure Boot integration.

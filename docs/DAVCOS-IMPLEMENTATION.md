@@ -115,6 +115,22 @@ The image workflow performs signing-key consistency checks before publishing:
 
 These checks validate that the signing credentials correspond to the published public keys. They do **not** yet sign the CachyOS kernel or NVIDIA modules; those operations require the kernel build integration described below.
 
+## Isolated CachyOS kernel test
+
+`Containerfile.kernel-test` and `.github/workflows/test-cachyos-kernel.yml` provide an isolated validation path. The workflow runs only from `dev` (or by manual dispatch), builds a local test image, and never pushes it to GHCR.
+
+The test currently performs these operations:
+
+1. Enables the official `bieszczaders/kernel-cachyos` COPR and installs `kernel-cachyos` with `kernel-cachyos-devel-matched`.
+2. Signs both the CachyOS kernel image and the retained Bazzite DX kernel image with the DavCOS MOK certificate using `sbsign`, then verifies the signatures with `sbverify`.
+3. Moves the Bazzite kernel image to `vmlinuz.alternate`, leaving CachyOS as the only canonical `vmlinuz` under `/usr/lib/modules`.
+4. Ensures both kernel releases have an `initramfs.img` beside their module trees.
+5. Enables the CachyOS-recommended SELinux boolean and runs `bootc container lint`.
+
+The MOK private key and public certificate are supplied as Buildah/Podman secret mounts. The private key is not copied into the image; the public DER certificate is retained under `/usr/share/davcos/secureboot/MOK.der` for later bootloader integration.
+
+This is deliberately a test image, not the production kernel migration. It does **not** sign kernel modules, build the NVIDIA driver, add GRUB entries for the alternate kernel, or prove that either kernel boots on hardware. The test workflow must pass before these changes are considered for the production Containerfiles.
+
 ## Kernel architecture and implementation status
 
 The planned kernel model follows the image-side approach used by RakuOS, adapted to DavCOS rather than importing the complete RakuOS stack:
@@ -122,13 +138,13 @@ The planned kernel model follows the image-side approach used by RakuOS, adapted
 - Both hardware variants will use the standard `kernel-cachyos` package for x86-64-v3. The Lenovo Ryzen 5 5600U and MSI Intel CPU have both been confirmed to support this ISA level.
 - The CachyOS kernel is intended to be the default kernel. The Bazzite DX kernel is intended to remain available as an alternate kernel.
 - Only the default kernel may expose `/usr/lib/modules/<kernel-release>/vmlinuz`, because bootc rejects images with more than one kernel image at that path. The alternate kernel image can be stored as `vmlinuz.alternate`, while retaining its module tree and initramfs.
-- Kernel and NVIDIA out-of-tree module signing must use the DavCOS MOK certificate. The CI workflow now verifies that the protected private signing material matches the public certificate. The actual build-time signing integration is still pending; the private key must be supplied to the image build through a BuildKit/Buildah secret mount and must never be copied into an image layer or committed.
+- Kernel and NVIDIA out-of-tree module signing must use the DavCOS MOK certificate. The production image workflow currently validates that the private signing material matches the public certificate. The isolated kernel test signs the two kernel images using a Buildah/Podman secret mount, but production kernel signing and NVIDIA module signing remain pending; the private key must never be copied into an image layer or committed.
 - OCI image signing with Cosign remains separate from kernel and module signing.
 - The NVIDIA variant must build the NVIDIA Open Kernel Modules against the exact CachyOS kernel-devel-matched package. The existing Universal Blue AKMODS import is tied to the Bazzite DX kernel ABI and cannot simply be reused for the CachyOS kernel.
 
 **Important:** storing a second kernel as `vmlinuz.alternate` does not, by itself, make it bootable or selectable. DavCOS still needs a bootloader integration that creates and maintains a valid alternate-kernel boot entry, preserves Secure Boot verification, and survives image updates and rollbacks. This selection/update component has not yet been implemented. Do not treat the alternate kernel as a working recovery option until it has been boot-tested.
 
-The current repository still builds both variants directly from `ghcr.io/ublue-os/bazzite-dx:stable`; it does not yet install the CachyOS kernel, rename either kernel image, build CachyOS-targeted NVIDIA modules, or provide a DavCOS kernel-selection service. The first signing-infrastructure step is implemented: CI checks the MOK and Cosign key pairs before publication. This is a validation gate, not yet kernel or module signing.
+The current production Containerfiles still build both variants directly from `ghcr.io/ublue-os/bazzite-dx:stable`; they do not yet install the CachyOS kernel, rename either kernel image, build CachyOS-targeted NVIDIA modules, or provide a DavCOS kernel-selection service. The isolated kernel test is the first build-time kernel-signing experiment; CI key-pair validation remains a separate publishing gate.
 
 The CachyOS transition must remain staged. The COPR kernel package is not Secure Boot signed by its maintainer, and the upstream COPR instructions explicitly warn that Secure Boot validation must otherwise be disabled. DavCOS will instead sign the kernel with its own MOK key. The NVIDIA variant will build Open Kernel Modules against the exact installed CachyOS `kernel-devel-matched` package, using the same MOK trust anchor. The current Universal Blue prebuilt AKMODS import is specific to the Bazzite kernel ABI and must be removed only when this replacement path is working.
 

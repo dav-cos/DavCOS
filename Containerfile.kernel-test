@@ -1,0 +1,18 @@
+# Isolated CachyOS kernel integration test.
+# This image is never published and does not replace either production variant.
+
+FROM scratch AS ctx
+COPY build_files/ /
+
+FROM ghcr.io/ublue-os/bazzite-dx:stable AS kernel-test
+
+RUN --mount=type=bind,from=ctx,source=/,target=/ctx \
+    --mount=type=secret,id=davcos-mok-key,target=/run/secrets/davcos-mok.key,required=true \
+    --mount=type=secret,id=davcos-mok-cert,target=/run/secrets/davcos-mok.der,required=true \
+    /ctx/test-cachyos-kernel.sh
+
+RUN --network=none bootc container lint
+
+RUN --network=none \
+    test -s /usr/share/davcos/secureboot/MOK.der \
+    && test -s /usr/lib/modules/*/vmlinuz

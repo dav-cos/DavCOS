@@ -1,0 +1,93 @@
+---
+name: Test CachyOS kernel integration
+
+on:
+  push:
+    branches:
+      - dev
+    paths:
+      - "Containerfile.kernel-test"
+      - "build_files/test-cachyos-kernel.sh"
+      - ".github/workflows/test-cachyos-kernel.yml"
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: cachyos-kernel-test-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  kernel-test:
+    name: Install and sign CachyOS kernel
+    runs-on: ubuntu-26.04
+    timeout-minutes: 120
+    steps:
+      - name: Checkout
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
+
+      - name: Maximize build space
+        uses: ublue-os/remove-unwanted-software@695eb75bc387dbcd9685a8e72d23439d8686cba6
+
+      - name: Validate test script syntax
+        run: bash -n build_files/test-cachyos-kernel.sh
+
+      - name: Prepare and validate Secure Boot signing material
+        shell: bash
+        env:
+          DAVCOS_MOK_PRIVATE_KEY: ${{ secrets.DAVCOS_MOK_PRIVATE_KEY }}
+        run: |
+          set -euo pipefail
+          KEY_FILE="${RUNNER_TEMP}/davcos-mok.key"
+          CERT_FILE="${RUNNER_TEMP}/davcos-mok.der"
+          KEY_PUBLIC="${RUNNER_TEMP}/davcos-mok-key-public.der"
+          CERT_PUBLIC="${RUNNER_TEMP}/davcos-mok-cert-public.der"
+          trap 'rm -f "${KEY_PUBLIC}" "${CERT_PUBLIC}"' EXIT
+
+          if [[ -z "${DAVCOS_MOK_PRIVATE_KEY}" ]]; then
+            echo "Secure Boot signing material is unavailable." >&2
+            exit 1
+          fi
+
+          curl --fail --silent --show-error --location \
+            https://raw.githubusercontent.com/dav-cos/davcos-trust/main/mok/MOK.der \
+            --output "${CERT_FILE}"
+          printf '%s  %s\n' \
+            '0640b7985466f922680680aca26deb9af1c01a25dd3ff8ad242333f8d86a95dd' \
+            "${CERT_FILE}" | sha256sum --check --status
+
+          umask 077
+          printf '%s' "${DAVCOS_MOK_PRIVATE_KEY}" > "${KEY_FILE}"
+          openssl pkey -in "${KEY_FILE}" -check -noout
+          openssl pkey -in "${KEY_FILE}" -pubout -outform DER -out "${KEY_PUBLIC}"
+          openssl x509 -inform DER -in "${CERT_FILE}" -pubkey -noout \
+            | openssl pkey -pubin -outform DER -out "${CERT_PUBLIC}"
+          cmp --silent "${KEY_PUBLIC}" "${CERT_PUBLIC}"
+
+          echo "DAVCOS_MOK_KEY_FILE=${KEY_FILE}" >> "${GITHUB_ENV}"
+          echo "DAVCOS_MOK_CERT_FILE=${CERT_FILE}" >> "${GITHUB_ENV}"
+
+      - name: Build isolated CachyOS kernel test image
+        shell: bash
+        run: |
+          set -euo pipefail
+          podman build \
+            --pull=always \
+            --file Containerfile.kernel-test \
+            --tag localhost/davcos-kernel-test:${GITHUB_SHA} \
+            --secret=id=davcos-mok-key,src="${DAVCOS_MOK_KEY_FILE}" \
+            --secret=id=davcos-mok-cert,src="${DAVCOS_MOK_CERT_FILE}" \
+            .
+
+      - name: Confirm test image metadata
+        run: |
+          podman image inspect localhost/davcos-kernel-test:${GITHUB_SHA} \
+            --format 'Built isolated kernel test image: {{.Id}}'
+
+      - name: Remove temporary signing material
+        if: always()
+        shell: bash
+        run: |
+          rm -f "${RUNNER_TEMP}/davcos-mok.key" "${RUNNER_TEMP}/davcos-mok.der"
+
