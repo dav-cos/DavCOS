@@ -57,7 +57,7 @@ jobs:
           curl --fail --silent --show-error --location \
             https://raw.githubusercontent.com/dav-cos/davcos-trust/main/mok/MOK.der \
             --output "${CERT_FILE}"
-          printf '%s  %s\\n' \
+          printf '%s  %s\n' \
             '0640b7985466f922680680aca26deb9af1c01a25dd3ff8ad242333f8d86a95dd' \
             "${CERT_FILE}" | sha256sum --check --status
 
