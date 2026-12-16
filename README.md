@@ -46,4 +46,6 @@ See [docs/DAVCOS-IMPLEMENTATION.md](docs/DAVCOS-IMPLEMENTATION.md) for implement
 
 ## Status
 
-The AMD and NVIDIA Live ISO pipelines have generated and published images. UEFI boot, including Secure Boot, has been tested in a virtual machine. Anaconda now starts, but installation is still under validation; the current issue is a missing Kickstart post-script, which is being added to the Live ISO. Steam autostart is disabled in the Live environment to prevent runtime downloads from filling the writable overlay.
+The AMD and NVIDIA Live ISO pipelines have completed successfully, and their ISO uploads to MEGA have been verified. Both variants have been booted in a UEFI virtual machine with Secure Boot enabled, installed successfully, and confirmed to complete their first boot from disk. BTRFS is used for installation.
+
+Remaining validation includes testing the NVIDIA image on the MSI RTX 5080 laptop, checking BTRFS snapshot and rollback behavior, and validating the final kernel and Secure Boot signing architecture.

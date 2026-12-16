@@ -96,4 +96,25 @@ The workflow build is only the first validation step. Before considering the ins
 4. Repeat with the NVIDIA payload, then test on the RTX 5080 laptop (display output, driver initialization and Secure Boot).
 5. Verify the installer works with Secure Boot enabled and disabled.
 
-The AMD and NVIDIA Live ISO pipelines have completed successfully and MEGA uploads have been verified. UEFI boot with Secure Boot enabled has also been confirmed in a virtual machine. The current installer validation found runtime issues: the live OverlayFS upper layer exhausted the default `/run` tmpfs capacity, Anaconda lacked `libbd_mpath.so.3`, and Steam autostart downloaded roughly 2.7 GB into the live overlay. The repository includes changes for the overlay capacity, multipath library and Steam autostart. A newly rebuilt ISO must still be tested to confirm Anaconda starts and completes an installation.
+The AMD and NVIDIA Live ISO pipelines have completed successfully, and the MEGA uploads have been verified. Both ISO variants have been booted in a UEFI virtual machine with Secure Boot enabled. Anaconda installation has completed successfully for both payloads, and the installed systems have completed their first boot from disk. The installer uses BTRFS.
+
+The following hardware and storage checks remain open:
+- Boot and validate the NVIDIA installation on the MSI Vector 16 HX AI A2XW with its RTX 5080 Laptop GPU.
+- Validate BTRFS subvolume layout, snapshots and rollback behavior.
+- Complete the CachyOS kernel integration and verify the Secure Boot signing chain on real hardware.
+
+
+## Kernel architecture and implementation status
+
+The planned kernel model follows the image-side approach used by RakuOS, adapted to DavCOS rather than importing the complete RakuOS stack:
+
+- Both hardware variants will use the standard `kernel-cachyos` package for x86-64-v3. The Lenovo Ryzen 5 5600U and MSI Intel CPU have both been confirmed to support this ISA level.
+- The CachyOS kernel is intended to be the default kernel. The Bazzite DX kernel is intended to remain available as an alternate kernel.
+- Only the default kernel may expose `/usr/lib/modules/<kernel-release>/vmlinuz`, because bootc rejects images with more than one kernel image at that path. The alternate kernel image can be stored as `vmlinuz.alternate`, while retaining its module tree and initramfs.
+- Kernel and NVIDIA out-of-tree module signing must use the DavCOS MOK certificate. The private signing key must be supplied only to the image build as a BuildKit secret; it must never be copied into an image layer or committed.
+- OCI image signing with Cosign remains separate from kernel and module signing.
+- The NVIDIA variant must build the NVIDIA Open Kernel Modules against the exact CachyOS kernel-devel-matched package. The existing Universal Blue AKMODS import is tied to the Bazzite DX kernel ABI and cannot simply be reused for the CachyOS kernel.
+
+**Important:** storing a second kernel as `vmlinuz.alternate` does not, by itself, make it bootable or selectable. DavCOS still needs a bootloader integration that creates and maintains a valid alternate-kernel boot entry, preserves Secure Boot verification, and survives image updates and rollbacks. This selection/update component has not yet been implemented. Do not treat the alternate kernel as a working recovery option until it has been boot-tested.
+
+The current repository still builds both variants directly from `ghcr.io/ublue-os/bazzite-dx:stable`; it does not yet install the CachyOS kernel, rename either kernel image, build CachyOS-targeted NVIDIA modules, or provide a DavCOS kernel-selection service.
