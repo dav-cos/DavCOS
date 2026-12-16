@@ -28,6 +28,7 @@ dnf5 -y install dnf5-plugins sbsigntools dracut policycoreutils
 setsebool -P domain_kernel_load_modules on
 dnf5 -y copr enable bieszczaders/kernel-cachyos
 dnf5 -y install kernel-cachyos kernel-cachyos-devel-matched
+rpm -q kernel-cachyos kernel-cachyos-core kernel-cachyos-devel-matched
 
 CACHYOS_KERNEL_RELEASE="$(rpm -q --qf '%{VERSION}-%{RELEASE}.%{ARCH}\n' kernel-cachyos-core)"
 [[ -n "${CACHYOS_KERNEL_RELEASE}" ]] || {

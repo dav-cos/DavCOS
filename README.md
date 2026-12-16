@@ -16,7 +16,7 @@ Both images derive from `ghcr.io/ublue-os/bazzite-dx:stable`. The NVIDIA variant
 - **Build DavCOS images** builds and publishes the OCI images to GHCR.
 - **Build DavCOS disk images** generates the configured disk images, including QCOW2.
 - **Build DavCOS Live ISO** manually generates a KDE Plasma Live ISO. Its `variant` input selects the AMD or NVIDIA installation payload.
-- **Test CachyOS kernel integration** builds an isolated, unpublished test image from `dev` to validate CachyOS installation, MOK kernel signing, and the bootc single-kernel layout. It does not publish or modify the production images.
+- **Test CachyOS kernel integration** builds an isolated, unpublished test image from `dev` to validate the matching CachyOS kernel/devel package pair, MOK kernel signing, and the bootc single-kernel layout. It does not publish or modify the production images.
 
 The Live ISO uses a shared AMD/Mesa live environment. The selected DavCOS OCI image is embedded in the ISO and installed through Anaconda. The installer is configured for BTRFS. Steam's automatic desktop-session startup is disabled in the Live environment to prevent runtime downloads from exhausting the temporary writable overlay; Steam remains part of the installed DavCOS payload.
 

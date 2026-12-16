@@ -121,7 +121,7 @@ These checks validate that the signing credentials correspond to the published p
 
 The test currently performs these operations:
 
-1. Enables the official `bieszczaders/kernel-cachyos` COPR and installs `kernel-cachyos` with `kernel-cachyos-devel-matched`.
+1. Enables the official `bieszczaders/kernel-cachyos` COPR, installs `kernel-cachyos` with `kernel-cachyos-devel-matched`, and verifies that the matching kernel and development RPMs are present.
 2. Signs both the CachyOS kernel image and the retained Bazzite DX kernel image with the DavCOS MOK certificate using `sbsign`, then verifies the signatures with `sbverify`.
 3. Moves the Bazzite kernel image to `vmlinuz.alternate`, leaving CachyOS as the only canonical `vmlinuz` under `/usr/lib/modules`.
 4. Ensures both kernel releases have an `initramfs.img` beside their module trees.
