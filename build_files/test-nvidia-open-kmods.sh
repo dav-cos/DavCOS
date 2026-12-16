@@ -18,9 +18,11 @@ cleanup() {
 }
 trap cleanup EXIT
 
-for tool in dnf5 rpm akmods modinfo depmod openssl; do
+# Check only tools supplied by the Bazzite DX base image here.
+# akmods is installed below from the Fedora/RPM Fusion repositories.
+for tool in dnf5 rpm modinfo depmod openssl getent; do
     command -v "${tool}" >/dev/null || {
-        echo "Required tool is missing: ${tool}" >&2
+        echo "Required base-image tool is missing: ${tool}" >&2
         exit 1
     }
 done
@@ -32,8 +34,8 @@ done
 # This leaves CachyOS as the canonical bootc kernel and Bazzite as an alternate.
 /ctx/test-cachyos-kernel.sh
 
-CACHYOS_KERNEL_RELEASE="$(rpm -q --qf '%{VERSION}-%{RELEASE}.%{ARCH}\n' kernel-cachyos-core)"
-BASE_KERNEL_RELEASE="$(rpm -q --qf '%{VERSION}-%{RELEASE}.%{ARCH}\n' kernel-core)"
+CACHYOS_KERNEL_RELEASE="$(rpm -q --qf '%{VERSION}-%{RELEASE}.%{ARCH}\\n' kernel-cachyos-core)"
+BASE_KERNEL_RELEASE="$(rpm -q --qf '%{VERSION}-%{RELEASE}.%{ARCH}\\n' kernel-core)"
 
 for kernel_release in "${CACHYOS_KERNEL_RELEASE}" "${BASE_KERNEL_RELEASE}"; do
     [[ -d "/usr/src/kernels/${kernel_release}" ]] || {
@@ -54,6 +56,12 @@ dnf5 -y install \
     "https://mirrors.rpmfusion.org/nonfree/fedora/rpmfusion-nonfree-release-${FEDORA_VERSION}.noarch.rpm"
 
 dnf5 -y install akmods kmodtool rpm-build
+for tool in akmods; do
+    command -v "${tool}" >/dev/null || {
+        echo "Required package tool is still missing after installation: ${tool}" >&2
+        exit 1
+    }
+done
 getent group akmods >/dev/null || {
     echo "The akmods group was not created by the RPM Fusion/Fedora packages." >&2
     exit 1
@@ -66,7 +74,7 @@ install -D -m 0644 "${MOK_CERT_DER}" /usr/share/davcos/secureboot/MOK.der
 
 # Force the RPM Fusion spec to build the open-source kernel module variant.
 install -D -m 0644 /dev/null /etc/rpm/macros.nvidia-kmod
-printf '%%_with_kmod_nvidia_open 1\n' > /etc/rpm/macros.nvidia-kmod
+printf '%%_with_kmod_nvidia_open 1\\n' > /etc/rpm/macros.nvidia-kmod
 
 echo "Installing RPM Fusion akmod-nvidia..."
 dnf5 -y install akmod-nvidia
@@ -99,7 +107,7 @@ verify_kernel_modules() {
             exit 1
         fi
 
-        printf 'Verified %-16s kernel=%s signer=%s license=%s path=%s\n' \
+        printf 'Verified %-16s kernel=%s signer=%s license=%s path=%s\\n' \
             "${module}" "${kernel_release}" "${signer}" "${license}" "${module_path}"
     done
 }
