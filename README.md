@@ -9,7 +9,7 @@ DavCOS is a custom Linux distribution based on **Bazzite DX**, **Universal Blue*
 | `ghcr.io/dav-cos/davcos` | AMD / Mesa | `develop` from `dev`, `latest` from `main` |
 | `ghcr.io/dav-cos/davcos-nvidia` | NVIDIA | `develop` from `dev`, `latest` from `main` |
 
-Both images derive from `ghcr.io/ublue-os/bazzite-dx:stable`. The NVIDIA variant adds drivers through Universal Blue NVIDIA Open AKMODS, selecting a build compatible with the base image kernel. The `stable` tag is promoted manually.
+Both images derive from `ghcr.io/ublue-os/bazzite-dx:stable`. The NVIDIA variant currently adds drivers through Universal Blue NVIDIA Open AKMODS, selecting a build compatible with the base image kernel. The CachyOS kernel transition and its matching NVIDIA module build are in progress; see the implementation notes for the staged migration. The `stable` tag is promoted manually.
 
 ## GitHub Actions
 
@@ -48,4 +48,4 @@ See [docs/DAVCOS-IMPLEMENTATION.md](docs/DAVCOS-IMPLEMENTATION.md) for implement
 
 The AMD and NVIDIA Live ISO pipelines have completed successfully, and their ISO uploads to MEGA have been verified. Both variants have been booted in a UEFI virtual machine with Secure Boot enabled, installed successfully, and confirmed to complete their first boot from disk. BTRFS is used for installation.
 
-Remaining validation includes testing the NVIDIA image on the MSI RTX 5080 laptop, checking BTRFS snapshot and rollback behavior, and validating the final kernel and Secure Boot signing architecture.
+The image workflow now validates that the Secure Boot signing key matches the public MOK certificate and that the Cosign private key matches the committed public key before publishing. The CachyOS kernel, alternate-kernel boot integration, and CachyOS-targeted NVIDIA Open Kernel Module build are not yet enabled. Remaining validation includes testing the NVIDIA image on the MSI RTX 5080 laptop, checking BTRFS snapshot and rollback behavior, and completing the kernel and Secure Boot integration.

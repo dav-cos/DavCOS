@@ -67,6 +67,44 @@ jobs:
       - name: Check Just syntax
         run: just check
 
+      - name: Validate Secure Boot signing key
+        if: github.event_name != 'pull_request' && contains(fromJSON('["main","dev"]'), github.ref_name)
+        shell: bash
+        env:
+          DAVCOS_MOK_PRIVATE_KEY: ${{ secrets.DAVCOS_MOK_PRIVATE_KEY }}
+        run: |
+          set -euo pipefail
+          cert="${RUNNER_TEMP}/davcos-mok.der"
+          key="${RUNNER_TEMP}/davcos-mok.key"
+          key_public="${RUNNER_TEMP}/davcos-mok-key-public.der"
+          cert_public="${RUNNER_TEMP}/davcos-mok-cert-public.der"
+          trap 'rm -f "${cert}" "${key}" "${key_public}" "${cert_public}"' EXIT
+
+          curl --fail --silent --show-error --location \
+            https://raw.githubusercontent.com/dav-cos/davcos-trust/main/mok/MOK.der \
+            --output "${cert}"
+          printf '%s  %s\n' \
+            '0640b7985466f922680680aca26deb9af1c01a25dd3ff8ad242333f8d86a95dd' \
+            "${cert}" | sha256sum --check --status
+
+          if [[ -z "${DAVCOS_MOK_PRIVATE_KEY}" ]]; then
+            echo "Secure Boot signing material is unavailable." >&2
+            exit 1
+          fi
+
+          umask 077
+          printf '%s' "${DAVCOS_MOK_PRIVATE_KEY}" > "${key}"
+          openssl pkey -in "${key}" -check -noout
+          openssl pkey -in "${key}" -pubout -outform DER -out "${key_public}"
+          openssl x509 -inform DER -in "${cert}" -pubkey -noout \
+            | openssl pkey -pubin -outform DER -out "${cert_public}"
+
+          if ! cmp --silent "${key_public}" "${cert_public}"; then
+            echo "The Secure Boot private key does not match the published MOK certificate." >&2
+            exit 1
+          fi
+          echo "Secure Boot signing key matches the published MOK certificate."
+
       - name: Prepare image metadata
         shell: bash
         run: |
@@ -82,6 +120,29 @@ jobs:
           set -euo pipefail
           AKMODS_NVIDIA_IMAGE="$(./build_files/get-akmods-image.sh)"
           echo "AKMODS_NVIDIA_IMAGE=${AKMODS_NVIDIA_IMAGE}" >> "${GITHUB_ENV}"
+
+      - name: Install Cosign
+        #if: github.event_name != 'pull_request' && github.ref == format('refs/heads/{0}', github.event.repository.default_branch)
+        if: github.event_name != 'pull_request' && contains(fromJSON('["main","dev"]'), github.ref_name)
+        uses: sigstore/cosign-installer@881c63bd87e38389154debd8331404ce7ca8a3ab # v4.1.4
+        with:
+          cosign-release: "v3.1.5"
+
+      - name: Validate Cosign signing key
+        if: github.event_name != 'pull_request' && contains(fromJSON('["main","dev"]'), github.ref_name)
+        env:
+          COSIGN_PRIVATE_KEY: ${{ secrets.SIGNING_SECRET }}
+        shell: bash
+        run: |
+          set -euo pipefail
+          derived_public_key="${RUNNER_TEMP}/davcos-cosign-derived.pub"
+          trap 'rm -f "${derived_public_key}"' EXIT
+          cosign public-key --key env://COSIGN_PRIVATE_KEY > "${derived_public_key}"
+          if ! cmp --silent cosign.pub "${derived_public_key}"; then
+            echo "The Cosign signing key does not match the repository public key." >&2
+            exit 1
+          fi
+          echo "Cosign signing key matches the repository public key."
 
       - name: Build image
         shell: bash
@@ -168,13 +229,6 @@ jobs:
               "${IMAGE_REGISTRY}/${IMAGE_NAME}:${tag}"
           done
           echo "digest=$(cat /tmp/digestfile)" >> "${GITHUB_OUTPUT}"
-
-      - name: Install Cosign
-        #if: github.event_name != 'pull_request' && github.ref == format('refs/heads/{0}', github.event.repository.default_branch)
-        if: github.event_name != 'pull_request' && contains(fromJSON('["main","dev"]'), github.ref_name)
-        uses: sigstore/cosign-installer@881c63bd87e38389154debd8331404ce7ca8a3ab # v4.1.4
-        with:
-          cosign-release: "v3.1.5"
 
       - name: Sign image
         #if: github.event_name != 'pull_request' && github.ref == format('refs/heads/{0}', github.event.repository.default_branch)
