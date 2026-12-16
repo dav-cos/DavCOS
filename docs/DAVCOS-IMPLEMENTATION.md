@@ -144,6 +144,16 @@ The planned kernel model follows the image-side approach used by RakuOS, adapted
 
 **Important:** storing a second kernel as `vmlinuz.alternate` does not, by itself, make it bootable or selectable. DavCOS still needs a bootloader integration that creates and maintains a valid alternate-kernel boot entry, preserves Secure Boot verification, and survives image updates and rollbacks. This selection/update component has not yet been implemented. Do not treat the alternate kernel as a working recovery option until it has been boot-tested.
 
+## Isolated NVIDIA Open Kernel Module test
+
+`Containerfile.nvidia-kmod-test` and `.github/workflows/test-nvidia-open-kmods.yml` add a second isolated validation stage. It reuses the successful CachyOS kernel test, then enables RPM Fusion and installs `akmod-nvidia`. This is the RPM Fusion package name; it is not a separate `akmod-nvidia-open` package.
+
+The test writes the RPM macro `%_with_kmod_nvidia_open 1` before installing the NVIDIA akmod package. RPM Fusion's spec uses this macro to select its `kernel-open` source tree instead of the proprietary `kernel` tree. It then builds the NVIDIA modules separately for the exact CachyOS and Bazzite kernel releases using `akmods --force --rebuild --kernels ... --akmod nvidia`.
+
+The MOK private key is mounted as a build secret and copied only temporarily to the standard akmods signing-key location. The key is made readable by the `akmods` group for the build, then deleted before the image layer is committed. The public certificate is retained. The test checks the signer and the open-module license metadata for `nvidia`, `nvidia_modeset`, `nvidia_uvm`, and `nvidia_drm` for both kernel releases.
+
+This workflow builds an unpublished test image and does not change either production Containerfile. It validates compilation and module signing, not GPU operation: the CI runner has no RTX 5080, so hardware validation of `nvidia-smi`, Wayland, suspend/resume and external displays remains necessary. The production NVIDIA image continues to use the existing Universal Blue AKMODS import until this test passes and the replacement is integrated deliberately.
+
 The current production Containerfiles still build both variants directly from `ghcr.io/ublue-os/bazzite-dx:stable`; they do not yet install the CachyOS kernel, rename either kernel image, build CachyOS-targeted NVIDIA modules, or provide a DavCOS kernel-selection service. The isolated kernel test is the first build-time kernel-signing experiment; CI key-pair validation remains a separate publishing gate.
 
 The CachyOS transition must remain staged. The COPR kernel package is not Secure Boot signed by its maintainer, and the upstream COPR instructions explicitly warn that Secure Boot validation must otherwise be disabled. DavCOS will instead sign the kernel with its own MOK key. The NVIDIA variant will build Open Kernel Modules against the exact installed CachyOS `kernel-devel-matched` package, using the same MOK trust anchor. The current Universal Blue prebuilt AKMODS import is specific to the Bazzite kernel ABI and must be removed only when this replacement path is working.

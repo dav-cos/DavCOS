@@ -1,0 +1,20 @@
+# Isolated RPM Fusion NVIDIA Open Kernel Module test.
+# This image is never published and does not replace the production NVIDIA variant.
+
+FROM scratch AS ctx
+COPY build_files/ /
+
+FROM ghcr.io/ublue-os/bazzite-dx:stable AS nvidia-kmod-test
+
+RUN --mount=type=bind,from=ctx,source=/,target=/ctx \
+    --mount=type=secret,id=davcos-mok-key,target=/run/secrets/davcos-mok.key,required=true \
+    --mount=type=secret,id=davcos-mok-cert,target=/run/secrets/davcos-mok.der,required=true \
+    /ctx/test-nvidia-open-kmods.sh
+
+RUN --network=none bootc container lint
+
+RUN --network=none \
+    test -s /usr/share/davcos/secureboot/MOK.der \
+    && test -s /etc/pki/akmods/certs/public_key.der \
+    && test ! -e /etc/pki/akmods/private/private_key.priv \
+    && test -s /usr/lib/modules/*/vmlinuz
