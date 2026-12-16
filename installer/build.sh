@@ -22,6 +22,12 @@ fi
 cp -a /src/system_files/. /
 systemctl enable davcos-live-overlay.service
 
+# Prevent Steam from downloading its runtime in the live session.
+# This affects only the Live ISO environment; the installed payload is unchanged.
+rm -f /etc/xdg/autostart/steam.desktop
+
+systemctl enable davcos-live-overlay.service
+
 # Use a Fedora-signed kernel for Secure Boot compatibility and rebuild the
 # initramfs with the dracut live modules required by Titanoboa.
 "${SCRIPT_DIR}/titanoboa_hook_preinitramfs.sh"
