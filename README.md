@@ -1,56 +1,49 @@
 # DavCOS
 
-DavCOS è una distribuzione Linux personalizzata basata su **Bazzite DX**, **Universal Blue** e **bootc**.
+DavCOS is a custom Linux distribution based on **Bazzite DX**, **Universal Blue**, and **bootc**.
 
-## Varianti e immagini
+## Images and variants
 
-| Immagine | Destinazione | Tag |
+| Image | Target | Tags |
 |---|---|---|
-| `ghcr.io/dav-cos/davcos` | AMD / Mesa | `develop` da `dev`, `latest` da `main` |
-| `ghcr.io/dav-cos/davcos-nvidia` | NVIDIA | `develop` da `dev`, `latest` da `main` |
+| `ghcr.io/dav-cos/davcos` | AMD / Mesa | `develop` from `dev`, `latest` from `main` |
+| `ghcr.io/dav-cos/davcos-nvidia` | NVIDIA | `develop` from `dev`, `latest` from `main` |
 
-Entrambe derivano da `ghcr.io/ublue-os/bazzite-dx:stable`. La variante NVIDIA integra i driver attraverso Universal Blue AKMODS NVIDIA Open, selezionando una build compatibile con il kernel della base. Il tag `stable` è una promozione manuale dal branch `main`.
+Both images derive from `ghcr.io/ublue-os/bazzite-dx:stable`. The NVIDIA variant adds drivers through Universal Blue NVIDIA Open AKMODS, selecting a build compatible with the base image kernel. The `stable` tag is promoted manually.
 
-## Workflow GitHub Actions
+## GitHub Actions
 
-- **Build DavCOS images**: costruisce e pubblica le immagini OCI su GHCR.
-- **Build DavCOS disk images**: genera le immagini disco previste, inclusi i QCOW2.
-- **Build DavCOS Live ISO**: genera manualmente una Live ISO KDE; l'input `variant` sceglie il payload AMD o NVIDIA da installare.
+- **Build DavCOS images** builds and publishes the OCI images to GHCR.
+- **Build DavCOS disk images** generates the configured disk images, including QCOW2.
+- **Build DavCOS Live ISO** manually generates a KDE Plasma Live ISO. Its `variant` input selects the AMD or NVIDIA installation payload.
 
-La Live ISO usa un ambiente live comune AMD/Mesa. Il payload selezionato viene incorporato per l'installazione tramite Anaconda. La configurazione dell'installer usa BTRFS.
+The Live ISO uses a shared AMD/Mesa live environment. The selected DavCOS OCI image is embedded in the ISO and installed through Anaconda. The installer is configured for BTRFS.
 
-## Live ISO e pubblicazione MEGA
+## Live ISO and MEGA publishing
 
-Avvia **Build DavCOS Live ISO** dalla scheda Actions, scegliendo `amd` oppure `nvidia`. ISO e checksum SHA-256 sono conservati come artefatto GitHub per 7 giorni.
+Run **Build DavCOS Live ISO** from the Actions tab and select `amd` or `nvidia`. The ISO and its SHA-256 checksum are also retained as a GitHub artifact for 7 days.
 
-Il caricamento MEGA è attivo quando il workflow viene eseguito da `dev` oppure da `main`. La destinazione dipende automaticamente dal branch:
+Runs from `dev` and `main` publish to separate MEGA directories:
 
-- `dev` → `DavCOS/develop/`, con nomi `DavCOS-amd-develop-Live.iso` e `DavCOS-nvidia-develop-Live.iso` (più i rispettivi file `.sha256`).
-- `main` → `DavCOS/latest/`, con nomi `DavCOS-amd-latest-Live.iso` e `DavCOS-nvidia-latest-Live.iso` (più i rispettivi file `.sha256`).
+- `dev` → `DavCOS/develop/`, using `DavCOS-amd-develop-Live.iso` and `DavCOS-nvidia-develop-Live.iso`.
+- `main` → `DavCOS/latest/`, using `DavCOS-amd-latest-Live.iso` and `DavCOS-nvidia-latest-Live.iso`.
 
-Ogni run aggiorna soltanto la variante selezionata nella cartella del proprio branch/tag, senza modificare l'altra variante né i file dell'altro branch. Il workflow carica prima file temporanei, ne verifica le dimensioni remote e poi li sposta sui nomi stabili. I link MEGA sono riportati nel riepilogo della run GitHub Actions.
+Each run replaces only the selected variant in the directory associated with its branch. Uploads are staged under temporary names, checked by remote file size, and then moved to their stable names. MEGA download links are included in the GitHub Actions run summary.
 
-Configurare in **Settings → Secrets and variables → Actions** questi repository secrets:
+The MEGA upload requires repository-level authentication configuration in GitHub Actions. Keep all authentication values out of the repository and workflow logs.
 
-- `MEGA_USER`
-- `MEGA_PASS_OBSCURED` (password nel formato obscured di rclone)
-- `MEGA_SESSION_ID`
-- `MEGA_MASTER_KEY`
-
-Non inserire mai questi valori nel repository o nei log. La sessione salvata permette a rclone di autenticarsi senza un inserimento interattivo del codice 2FA.
-
-Il backend MEGA di rclone non fornisce hash remoti: il workflow controlla le dimensioni e carica il checksum SHA-256 come file separato. Dopo il download, verifica l'ISO con:
+The rclone MEGA backend does not expose remote hashes. The workflow therefore checks remote file sizes and publishes the SHA-256 checksum as a separate sidecar file. After downloading an ISO, verify it with:
 
 ```bash
 sha256sum --check DavCOS-amd-latest-Live.iso.sha256
 ```
 
-Per l'ISO NVIDIA usa il corrispondente file `.sha256`. Per le build di sviluppo, sostituisci `latest` con `develop` nel nome del file.
+For the NVIDIA ISO, use its corresponding checksum file. For development builds, replace `latest` with `develop` in the filename.
 
-## Documentazione
+## Documentation
 
-Per i dettagli tecnici su immagini, AKMODS, BTRFS, build locali, installer e validazione, consulta [docs/DAVCOS-IMPLEMENTATION.md](docs/DAVCOS-IMPLEMENTATION.md).
+See [docs/DAVCOS-IMPLEMENTATION.md](docs/DAVCOS-IMPLEMENTATION.md) for implementation details, AKMODS, BTRFS, local builds, the installer, and validation status.
 
-## Stato
+## Status
 
-La pipeline ha generato con successo una Live ISO. Questo non dimostra ancora che l'ISO avvii correttamente, che Anaconda completi l'installazione o che il sistema funzioni su hardware reale. Queste verifiche restano da eseguire.
+The AMD and NVIDIA Live ISO pipelines have generated and published images. UEFI boot, including Secure Boot, has been tested in a virtual machine. Anaconda startup and installation are still under validation; the live overlay capacity and a missing libblockdev multipath plugin are being addressed.
