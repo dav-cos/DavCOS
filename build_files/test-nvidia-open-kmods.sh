@@ -7,12 +7,19 @@ AKMODS_KEY="/etc/pki/akmods/private/private_key.priv"
 AKMODS_CERT="/etc/pki/akmods/certs/public_key.der"
 OSTREE_MARKER="/run/ostree-booted"
 OSTREE_MARKER_CREATED=0
+OS_RELEASE_FILE="/usr/lib/os-release"
+OS_RELEASE_BACKUP="/run/davcos-os-release.backup"
+OS_RELEASE_MODIFIED=0
 
 cleanup() {
     local status=$?
     rm -f "${AKMODS_KEY}"
     if [[ "${OSTREE_MARKER_CREATED}" == "1" ]]; then
         rm -f "${OSTREE_MARKER}"
+    fi
+    if [[ "${OS_RELEASE_MODIFIED}" == "1" && -f "${OS_RELEASE_BACKUP}" ]]; then
+        cp -a "${OS_RELEASE_BACKUP}" "${OS_RELEASE_FILE}"
+        rm -f "${OS_RELEASE_BACKUP}"
     fi
     if [[ $status -ne 0 ]]; then
         echo "NVIDIA akmods build failed; recent build logs follow:" >&2
@@ -82,12 +89,17 @@ install -D -m 0644 /dev/null /etc/rpm/macros.nvidia-kmod
 printf '%%_with_kmod_nvidia_open 1\n' > /etc/rpm/macros.nvidia-kmod
 
 echo "Installing RPM Fusion akmod-nvidia..."
-# RPM Fusion's akmods-ostree-post hook attempts to invoke akmodsbuild directly
-# from the RPM %post scriptlet. During an image build that scriptlet runs as
-# root and fails. The RPM Fusion maintainer documents /run/ostree-booted as the
-# supported way to suppress that host-side hook in an image build. We then run
-# the normal akmods command explicitly; it delegates the actual build to the
-# unprivileged akmods account.
+# bootc images expose OSTREE_VERSION in /usr/lib/os-release but do not
+# carry /run/ostree-booted. The current akmods-ostree-post detection treats
+# OSTREE_VERSION alone as an OSTree host and invokes akmodsbuild directly from
+# the RPM %post scriptlet, which fails because the scriptlet runs as root.
+# Temporarily hide OSTREE_VERSION during package installation, restoring the
+# original os-release file immediately afterward (and from the EXIT trap).
+if [[ -f "${OS_RELEASE_FILE}" ]] && grep -q '^OSTREE_VERSION=' "${OS_RELEASE_FILE}"; then
+    cp -a "${OS_RELEASE_FILE}" "${OS_RELEASE_BACKUP}"
+    sed -i '/^OSTREE_VERSION=/d' "${OS_RELEASE_FILE}"
+    OS_RELEASE_MODIFIED=1
+fi
 if [[ ! -e "${OSTREE_MARKER}" ]]; then
     touch "${OSTREE_MARKER}"
     OSTREE_MARKER_CREATED=1
@@ -96,6 +108,11 @@ dnf5 -y install akmod-nvidia
 if [[ "${OSTREE_MARKER_CREATED}" == "1" ]]; then
     rm -f "${OSTREE_MARKER}"
     OSTREE_MARKER_CREATED=0
+fi
+if [[ "${OS_RELEASE_MODIFIED}" == "1" ]]; then
+    cp -a "${OS_RELEASE_BACKUP}" "${OS_RELEASE_FILE}"
+    rm -f "${OS_RELEASE_BACKUP}"
+    OS_RELEASE_MODIFIED=0
 fi
 rpm -q akmod-nvidia
 
