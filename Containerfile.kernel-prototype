@@ -18,4 +18,4 @@ RUN --network=none \
     && test -s /usr/share/davcos/kernel-prototype.txt \
     && test -s /usr/lib/modules/*/vmlinuz \
     && test -s /usr/lib/modules/*/vmlinuz.alternate \
-    && test -s /usr/lib/modules/*/initramfs.img
+    && test "$(find /usr/lib/modules -mindepth 2 -maxdepth 2 -type f -name initramfs.img | wc -l)" -eq 2     && find /usr/lib/modules -mindepth 2 -maxdepth 2 -type f -name initramfs.img -exec test -s {} \;
