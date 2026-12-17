@@ -168,8 +168,10 @@ install_kmod_rpm_for_kernel() {
         }
     done
 
-    echo "Installing the generated kmod RPM explicitly with rpm..."
-    rpm -Uvh --replacepkgs "${rpm_file}"
+    echo "Installing the generated kmod RPM explicitly with signature verification disabled..."
+    # The akmods-generated RPM is unsigned; the kernel modules inside it are
+    # independently signed with the DavCOS MOK key and verified below.
+    rpm --nosignature -Uvh --replacepkgs "${rpm_file}"
     rpm -q "$(rpm -qp --qf '%{NAME}' "${rpm_file}")"
 }
 
@@ -181,8 +183,8 @@ verify_kernel_modules() {
     akmods --force --rebuild --kernels "${kernel_release}" --akmod nvidia --verbose
 
     # RPM Fusion's akmods build generated the package, but DNF5 reported
-    # "available, but not installed" in the previous CI run. Install that
-    # exact kernel-specific RPM explicitly, as in the successful VM test.
+    # "available, but not installed". Install that exact unsigned RPM while
+    # keeping the independent MOK module-signature checks mandatory.
     if ! modinfo -k "${kernel_release}" -n nvidia >/dev/null 2>&1; then
         install_kmod_rpm_for_kernel "${kernel_release}"
     fi
