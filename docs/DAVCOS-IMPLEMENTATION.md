@@ -137,6 +137,41 @@ Dracut still reports that `/dev/log` or a logger is unavailable in the container
 
 These tests validate package integration, signing metadata, initramfs generation, and the bootc image layout. They do **not** prove that the kernels boot on hardware, that GRUB exposes the alternate kernel, or that the RTX 5080 operates correctly.
 
+## Installed boot lifecycle inspection
+
+A read-only inspection of an installed UEFI DavCOS development system was completed on 2026-12-17. This records the actual boot stack before any production kernel migration:
+
+| Component | Observed state |
+|---|---|
+| bootc | 1.17.1 |
+| bootupd | 0.3.2; EFI component reported up to date |
+| GRUB / shim | GRUB 2.12 / shim 16.1 |
+| GRUB entry mechanism | BLS via blscfg |
+| BLS entries | /boot/loader.0/entries/ |
+| Kernel and initramfs files | /boot/ostree/<deployment>/ |
+| /boot | ext4, read-only during normal operation |
+| EFI System Partition | vfat, mounted at /boot/efi |
+| OSTree remount service | enabled and active |
+| bootloader update service | enabled and active |
+
+The effective bootloader-update.service configuration runs both bootupctl update and bootupctl migrate-static-grub-config; the latter comes from an existing vendor drop-in. DavCOS must not replace, mask, or reorder this service without a separate demonstrated need.
+
+The installed ostree-finalize-staged.service is static and uses RemainAfterExit=yes. Its ExecStop command runs ostree admin finalize-staged during service shutdown. It requires mounts for /sysroot, /boot, and /etc, and its unit explicitly permits writes to /sysroot and /boot while keeping /etc read-only.
+
+The installed ostree-boot-complete.service is conditional. Its trigger conditions were not met during the inspected boot, and the journal confirms that it was skipped. It must not be treated as a universal synchronization hook.
+
+### Candidate integration point
+
+Systemd's ExecStopPost= runs after the stop operation, including after the configured ExecStop= command, and exposes SERVICE_RESULT, EXIT_CODE, and EXIT_STATUS. An additive drop-in on ostree-finalize-staged.service is therefore a candidate for invoking a lightweight DavCOS entry-reconciliation command after OSTree finalization.
+
+This is not yet implemented or validated. A disposable UEFI VM must verify command ordering, the service result checks, access to the finalized deployment, and safe BLS writes while the normal /boot mount is read-only. The hook must safely no-op when no staged deployment was finalized and when OSTree finalization fails.
+
+A boot-time reconciliation service may additionally be required for initial installation, recovery, or rollback to a deployment without a previously generated alternate-kernel entry. Its mount namespace and write behavior must be independently tested. No global remount of /boot, automatic stale-entry cleanup, or change to the default kernel is permitted at this stage.
+
+The observed BLS path is installation-specific. The future implementation must discover the actual BLS directory and validate all referenced kernel/initramfs paths rather than assuming /boot/loader.0/entries.
+
+See [Kernel and boot architecture](KERNEL-BOOT-ARCHITECTURE.md) for the updated lifecycle proposal and validation gates.
+
 ## Production migration status
 
 The production `Containerfile` and `Containerfile.nvidia` have not yet been changed to install CachyOS. The standard image still uses the Bazzite DX kernel. The NVIDIA image still imports the matching Universal Blue AKMODS payload. The alternate Bazzite kernel is not yet a selectable boot option.

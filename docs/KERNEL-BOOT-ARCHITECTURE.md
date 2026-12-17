@@ -53,6 +53,53 @@ References:
 
 The exact GRUB configuration, BLS entry format, mount paths, and lifecycle hooks must be inspected on a freshly installed DavCOS deployment before implementation. Do not hard-code paths or assume that a generic `grub2-mkconfig` invocation is safe on the bootc-managed system.
 
+## Installed-system lifecycle inspection
+
+A read-only inspection was completed on an installed UEFI DavCOS development system on 2026-12-17. The observed system reports the following:
+
+- bootc 1.17.1, bootupd 0.3.2, GRUB 2.12, and shim 16.1.
+- bootupctl status reports the EFI component installed and up to date.
+- GRUB loads BLS entries through blscfg. The observed entries are under /boot/loader.0/entries/ and reference kernel/initramfs files under /boot/ostree/.
+- /boot is an ext4 filesystem mounted read-only during normal operation; the EFI System Partition is mounted read-write at /boot/efi.
+- The inspected deployment had one Bazzite kernel release in its OSTree boot directory. The two observed BLS entries represented different OSTree deployment indices, not two different kernel releases.
+- ostree-remount.service is enabled and active.
+- bootloader-update.service is enabled. Its effective commands include bootupctl update and bootupctl migrate-static-grub-config, the latter supplied by an existing vendor drop-in. DavCOS must preserve this service and its ordering.
+
+### OSTree service behavior
+
+The installed ostree-finalize-staged.service is a static, RemainAfterExit=yes unit. Its ExecStop command is ostree admin finalize-staged. It requires /sysroot, /boot, and /etc, and its unit explicitly allows writes to /sysroot and /boot while keeping /etc read-only. This is a shutdown-time finalization step, not a regular boot-time service.
+
+The installed ostree-boot-complete.service is conditionally activated. Its conditions include the OSTree boot command line and specific completion/failure markers. In the inspected boot it was skipped because none of its trigger conditions were met. It is therefore not a universal deployment synchronization hook.
+
+### Candidate hook: additive ExecStopPost
+
+Systemd guarantees that ExecStopPost= commands run after the service's stop operation, including after configured ExecStop= commands. It also exposes SERVICE_RESULT, EXIT_CODE, and EXIT_STATUS to the post-stop command. This makes an additive drop-in for ostree-finalize-staged.service a plausible place to invoke a lightweight DavCOS reconciliation command after OSTree has attempted staged finalization.
+
+This is a candidate, not an implemented or validated hook. Before adopting it, a disposable UEFI/Secure Boot VM must establish that:
+
+1. OSTree finalization has completed successfully before the reconciliation command runs.
+2. The post-stop process can safely access the correct deployment metadata and write the intended BLS entry while /boot is normally read-only.
+3. The hook can distinguish successful finalization from failed or incomplete service execution using the systemd result variables and an independent OSTree state check.
+4. The hook remains safe when the service stops without a newly staged deployment, during shutdown/restart, and when finalization fails.
+5. The additional work completes within the service's shutdown budget and cannot prevent a safe reboot.
+
+ExecStopPost is not sufficient by itself. A separate boot-time reconciliation path may be needed for first installation, recovery, rollback to a deployment whose alternate entry was never generated, or repair of missing entries. That path must be tested for safe /boot access in its own mount namespace; the normal read-only mount must not be remounted globally or left writable.
+
+### Revised lifecycle design
+
+The current design direction is:
+
+- Keep OSTree-generated deployment entries authoritative and untouched.
+- Add separate DavCOS-owned BLS entries for alternate kernels, with each entry retaining the exact OSTree deployment argument and kernel command line of its parent deployment.
+- Use an additive post-finalization hook as a candidate to reconcile entries after staged deployment finalization.
+- Evaluate a boot-time reconciliation service for initial install and rollback recovery.
+- Leave bootloader-update.service, bootupd, shim, and the main GRUB configuration under their existing owners.
+- Do not delete stale entries or kernel artifacts until deployment retention, rollback, and garbage-collection behavior has been demonstrated.
+
+The observed BLS directory is specific to the inspected installation. Runtime code must discover and validate the active BLS directory and referenced files rather than hard-code /boot/loader.0/entries.
+
+Systemd reference: https://www.freedesktop.org/software/systemd/man/latest/systemd.service.html.
+
 ## RakuOS reference and what DavCOS should reuse
 
 The inspected RakuOS implementation is [RakuOS/rakuos-base at commit 3c641ba2156a65f090fee886430282da32f0c4e6](https://github.com/RakuOS/rakuos-base/tree/3c641ba2156a65f090fee886430282da32f0c4e6).
