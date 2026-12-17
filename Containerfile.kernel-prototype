@@ -9,7 +9,7 @@ FROM ghcr.io/ublue-os/bazzite-dx:stable AS kernel-prototype
 RUN --mount=type=bind,from=ctx,source=/,target=/ctx \
     --mount=type=secret,id=davcos-mok-key,target=/run/secrets/davcos-mok.key,required=true \
     --mount=type=secret,id=davcos-mok-cert,target=/run/secrets/davcos-mok.der,required=true \
-    /ctx/build-kernel-prototype.sh
+    bash /ctx/build-kernel-prototype.sh
 
 RUN --network=none bootc container lint
 
