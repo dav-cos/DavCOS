@@ -5,10 +5,15 @@ MOK_KEY="/run/secrets/davcos-mok.key"
 MOK_CERT_DER="/run/secrets/davcos-mok.der"
 AKMODS_KEY="/etc/pki/akmods/private/private_key.priv"
 AKMODS_CERT="/etc/pki/akmods/certs/public_key.der"
+OSTREE_MARKER="/run/ostree-booted"
+OSTREE_MARKER_CREATED=0
 
 cleanup() {
     local status=$?
     rm -f "${AKMODS_KEY}"
+    if [[ "${OSTREE_MARKER_CREATED}" == "1" ]]; then
+        rm -f "${OSTREE_MARKER}"
+    fi
     if [[ $status -ne 0 ]]; then
         echo "NVIDIA akmods build failed; recent build logs follow:" >&2
         find /var/cache/akmods/nvidia -maxdepth 1 -type f -name '*.log' \
@@ -77,7 +82,21 @@ install -D -m 0644 /dev/null /etc/rpm/macros.nvidia-kmod
 printf '%%_with_kmod_nvidia_open 1\n' > /etc/rpm/macros.nvidia-kmod
 
 echo "Installing RPM Fusion akmod-nvidia..."
+# RPM Fusion's akmods-ostree-post hook attempts to invoke akmodsbuild directly
+# from the RPM %post scriptlet. During an image build that scriptlet runs as
+# root and fails. The RPM Fusion maintainer documents /run/ostree-booted as the
+# supported way to suppress that host-side hook in an image build. We then run
+# the normal akmods command explicitly; it delegates the actual build to the
+# unprivileged akmods account.
+if [[ ! -e "${OSTREE_MARKER}" ]]; then
+    touch "${OSTREE_MARKER}"
+    OSTREE_MARKER_CREATED=1
+fi
 dnf5 -y install akmod-nvidia
+if [[ "${OSTREE_MARKER_CREATED}" == "1" ]]; then
+    rm -f "${OSTREE_MARKER}"
+    OSTREE_MARKER_CREATED=0
+fi
 rpm -q akmod-nvidia
 
 verify_kernel_modules() {
