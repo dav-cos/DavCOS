@@ -16,7 +16,7 @@ install_package_list() {
         sed 's/#.*//' "$package_file" | awk 'NF { print $1 }'
     )
 
-    if ((${#packages[@]})); then
+    if (("${#packages[@]}")); then
         echo "Installing packages from ${package_file}: ${packages[*]}"
         dnf5 install -y "${packages[@]}"
     fi
@@ -29,10 +29,17 @@ case "$DAVCOS_VARIANT" in
         install_package_list "/ctx/packages/${DAVCOS_VARIANT}.txt"
         ;;
     *)
-        echo "Unsupported DAVCOS_VARIANT: ${DAVCOS_VARIANT}" >&2
+        echo "Unsupported DAVCOS_VARIANT: $DAVCOS_VARIANT" >&2
         exit 1
         ;;
 esac
+
+# Enable the SPICE clipboard bridge for user sessions. The unit itself is
+# guarded by the presence of the SPICE virtio-serial port, so it remains
+# inactive on physical systems and non-SPICE virtual machines.
+install -d /etc/systemd/user/default.target.wants
+ln -sfn /usr/lib/systemd/user/davcos-spice-clipboard.service \
+    /etc/systemd/user/default.target.wants/davcos-spice-clipboard.service
 
 # Example for enabling a system unit:
 # systemctl enable podman.socket
