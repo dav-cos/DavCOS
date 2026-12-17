@@ -1,0 +1,21 @@
+# Bootable CachyOS kernel prototype for VM validation only.
+# This image is separate from both production DavCOS variants.
+
+FROM scratch AS ctx
+COPY build_files/build-kernel-prototype.sh /
+
+FROM ghcr.io/ublue-os/bazzite-dx:stable AS kernel-prototype
+
+RUN --mount=type=bind,from=ctx,source=/,target=/ctx \
+    --mount=type=secret,id=davcos-mok-key,target=/run/secrets/davcos-mok.key,required=true \
+    --mount=type=secret,id=davcos-mok-cert,target=/run/secrets/davcos-mok.der,required=true \
+    /ctx/build-kernel-prototype.sh
+
+RUN --network=none bootc container lint
+
+RUN --network=none \
+    test -s /usr/share/davcos/secureboot/MOK.der \
+    && test -s /usr/share/davcos/kernel-prototype.txt \
+    && test -s /usr/lib/modules/*/vmlinuz \
+    && test -s /usr/lib/modules/*/vmlinuz.alternate \
+    && test -s /usr/lib/modules/*/initramfs.img

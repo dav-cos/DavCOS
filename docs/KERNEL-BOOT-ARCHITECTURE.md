@@ -9,7 +9,7 @@ DavCOS intends to use the standard CachyOS kernel as its default kernel on both 
 
 Both CPUs support x86-64-v3. The selected CachyOS package is the standard `kernel-cachyos` build, not the LTS or server flavor. The tested kernel package is built for the current Fedora 45 base.
 
-**Status:** the kernel and NVIDIA module build/signing path has passed isolated CI validation. No production Containerfile has been migrated, and no alternate-kernel GRUB entry has been implemented or tested on hardware.
+**Status:** the kernel and NVIDIA module build/signing path has passed isolated CI validation. A separate bootable CachyOS prototype image is being added for VM validation. No production Containerfile has been migrated, and no alternate-kernel GRUB entry has been implemented.
 
 ## Current repository implementation
 
@@ -20,7 +20,7 @@ The production image definitions remain deliberately unchanged:
 - `build_files/get-akmods-image.sh` resolves the AKMODS image from the kernel installed in the Bazzite DX base.
 - The production build workflow checks the MOK signing-key pair and Cosign signing-key pair, but does not yet install or sign the CachyOS kernel or build RPM Fusion NVIDIA modules.
 
-The isolated test-only Containerfiles, scripts, and workflows were removed after the successful validation runs. Their results are summarized in [DAVCOS-IMPLEMENTATION.md](DAVCOS-IMPLEMENTATION.md).
+The earlier isolated test-only Containerfiles, scripts, and workflows were removed after their successful validation runs. A new bootable prototype is defined by `Containerfile.kernel-prototype`, `build_files/build-kernel-prototype.sh`, and `.github/workflows/build-kernel-prototype.yml`. It builds only from `dev` and publishes to the separate `davcos-kernel-prototype` image name. Its purpose and limits are documented in [DAVCOS-IMPLEMENTATION.md](DAVCOS-IMPLEMENTATION.md).
 
 ## Validated image-side kernel layout
 
@@ -99,6 +99,23 @@ The current design direction is:
 The observed BLS directory is specific to the inspected installation. Runtime code must discover and validate the active BLS directory and referenced files rather than hard-code /boot/loader.0/entries.
 
 Systemd reference: https://www.freedesktop.org/software/systemd/man/latest/systemd.service.html.
+
+## Bootable prototype validation
+
+The prototype image is intended to answer the next unresolved question: does the installed bootc deployment actually boot with the DavCOS-MOK-signed CachyOS kernel?
+
+The prototype build:
+- installs the standard `kernel-cachyos` and matching `kernel-cachyos-devel-matched` packages on the Bazzite DX base;
+- signs both kernel images with the DavCOS MOK;
+- keeps CachyOS as the sole canonical `vmlinuz` and renames the Bazzite image to `vmlinuz.alternate`;
+- ensures both kernel module trees have an `initramfs.img` and parses both archives with `lsinitrd`;
+- retains only the public MOK certificate and runs `bootc container lint`.
+
+The workflow publishes the test image to `ghcr.io/dav-cos/davcos-kernel-prototype`, with an immutable full-commit tag and a moving `dev` alias. It does not touch the production `davcos` or `davcos-nvidia` packages or tags.
+
+**Not included:** an alternate Bazzite BLS entry, automatic entry reconciliation, NVIDIA modules, or any change to the production Containerfiles. The first VM boot test validates CachyOS as the canonical kernel. Until a BLS fallback is implemented and tested, the retained Bazzite kernel file is not selectable; use the previous bootc deployment as the recovery option.
+
+For the first test, use a disposable UEFI VM with Secure Boot enabled and the DavCOS MOK already enrolled. Take a VM snapshot, switch to the immutable prototype image reference reported in the Actions summary, reboot, then verify `uname -r`, `bootc status`, the installed CachyOS package, and both kernel artifact paths under `/usr/lib/modules`. Do not test this image on the production installation.
 
 ## RakuOS reference and what DavCOS should reuse
 

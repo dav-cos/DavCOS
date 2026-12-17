@@ -1,0 +1,144 @@
+#!/usr/bin/env bash
+set -euo pipefail
+
+MOK_KEY="/run/secrets/davcos-mok.key"
+MOK_CERT_DER="/run/secrets/davcos-mok.der"
+WORK_DIR="$(mktemp -d /tmp/davcos-kernel-prototype.XXXXXX)"
+trap 'rm -rf "$WORK_DIR"' EXIT
+
+for tool in dnf5 rpm sbsign sbverify openssl dracut lsinitrd; do
+    command -v "$tool" >/dev/null || {
+        echo "Required tool is missing: $tool" >&2
+        exit 1
+    }
+done
+
+[[ -r "$MOK_KEY" ]] || { echo "Secure Boot signing material is unavailable." >&2; exit 1; }
+[[ -r "$MOK_CERT_DER" ]] || { echo "The public MOK certificate is unavailable." >&2; exit 1; }
+
+BASE_KERNEL_RELEASE="$(rpm -q --qf '%{VERSION}-%{RELEASE}.%{ARCH}\n' kernel-core)"
+BASE_KERNEL_COUNT="$(printf '%s\n' "$BASE_KERNEL_RELEASE" | sed '/^$/d' | wc -l)"
+if [[ "$BASE_KERNEL_COUNT" -ne 1 ]]; then
+    echo "Expected exactly one installed Bazzite kernel-core package." >&2
+    exit 1
+fi
+echo "Bazzite fallback kernel: $BASE_KERNEL_RELEASE"
+
+dnf5 -y install dnf5-plugins sbsigntools dracut policycoreutils
+setsebool -P domain_kernel_load_modules on
+
+# Bazzite exposes /root as a symlink to /var/roothome. Dracut's kernel RPM
+# scriptlets follow this link, so prepare the target in the OCI build root.
+if [[ -L /root ]]; then
+    root_home_target="$(readlink /root)"
+    case "$root_home_target" in
+        /var/roothome|var/roothome)
+            install -d -m 0700 /var/roothome
+            echo "Prepared /var/roothome for dracut."
+            ;;
+    esac
+fi
+
+dnf5 -y copr enable bieszczaders/kernel-cachyos
+dnf5 -y install kernel-cachyos kernel-cachyos-devel-matched
+rpm -q kernel-cachyos kernel-cachyos-core kernel-cachyos-devel-matched
+
+CACHYOS_KERNEL_RELEASE="$(rpm -q --qf '%{VERSION}-%{RELEASE}.%{ARCH}\n' kernel-cachyos-core)"
+CACHYOS_KERNEL_COUNT="$(printf '%s\n' "$CACHYOS_KERNEL_RELEASE" | sed '/^$/d' | wc -l)"
+if [[ "$CACHYOS_KERNEL_COUNT" -ne 1 ]]; then
+    echo "Expected exactly one installed CachyOS kernel-core package." >&2
+    exit 1
+fi
+
+[[ "$BASE_KERNEL_RELEASE" != "$CACHYOS_KERNEL_RELEASE" ]] || {
+    echo "The CachyOS and Bazzite kernel releases unexpectedly match." >&2
+    exit 1
+}
+
+BASE_KERNEL_DIR="/usr/lib/modules/$BASE_KERNEL_RELEASE"
+CACHYOS_KERNEL_DIR="/usr/lib/modules/$CACHYOS_KERNEL_RELEASE"
+
+for kernel_image in "$BASE_KERNEL_DIR/vmlinuz" "$CACHYOS_KERNEL_DIR/vmlinuz"; do
+    [[ -s "$kernel_image" ]] || {
+        echo "Missing kernel image: $kernel_image" >&2
+        exit 1
+    }
+done
+
+openssl x509 -inform DER -in "$MOK_CERT_DER" \
+    -out "$WORK_DIR/davcos-mok.pem" -outform PEM
+chmod 0644 "$WORK_DIR/davcos-mok.pem"
+
+sign_kernel() {
+    local kernel_image="$1"
+    local signed_image="$kernel_image.signed"
+
+    echo "Signing $kernel_image with the DavCOS Secure Boot certificate..."
+    sbsign --key "$MOK_KEY" --cert "$WORK_DIR/davcos-mok.pem" \
+        --output "$signed_image" "$kernel_image"
+    mv -f "$signed_image" "$kernel_image"
+    sbverify --cert "$WORK_DIR/davcos-mok.pem" "$kernel_image"
+}
+
+sign_kernel "$CACHYOS_KERNEL_DIR/vmlinuz"
+sign_kernel "$BASE_KERNEL_DIR/vmlinuz"
+mv "$BASE_KERNEL_DIR/vmlinuz" "$BASE_KERNEL_DIR/vmlinuz.alternate"
+
+if [[ ! -s "$CACHYOS_KERNEL_DIR/initramfs.img" ]]; then
+    HOME=/tmp dracut --force --no-hostonly --kver "$CACHYOS_KERNEL_RELEASE" \
+        --reproducible --zstd "$CACHYOS_KERNEL_DIR/initramfs.img"
+fi
+if [[ ! -s "$BASE_KERNEL_DIR/initramfs.img" ]]; then
+    HOME=/tmp dracut --force --no-hostonly --kver "$BASE_KERNEL_RELEASE" \
+        --reproducible --zstd "$BASE_KERNEL_DIR/initramfs.img"
+fi
+
+for initramfs in "$CACHYOS_KERNEL_DIR/initramfs.img" "$BASE_KERNEL_DIR/initramfs.img"; do
+    [[ -s "$initramfs" ]] || {
+        echo "Missing initramfs: $initramfs" >&2
+        exit 1
+    }
+    lsinitrd "$initramfs" >/dev/null
+done
+
+install -D -m 0644 "$MOK_CERT_DER" /usr/share/davcos/secureboot/MOK.der
+
+# The bootc split-kernel image keeps kernel artifacts in /usr/lib/modules.
+# Remove build-generated /boot contents; bootc populates /boot per deployment.
+if [[ -d /boot ]]; then
+    find /boot -mindepth 1 -maxdepth 1 -exec rm -rf -- {} +
+fi
+
+dnf5 -y copr disable bieszczaders/kernel-cachyos
+dnf5 clean all
+
+CANONICAL_KERNELS="$(find /usr/lib/modules -mindepth 2 -maxdepth 2 -type f -name vmlinuz -print)"
+CANONICAL_COUNT="$(printf '%s\n' "$CANONICAL_KERNELS" | sed '/^$/d' | wc -l)"
+if [[ "$CANONICAL_COUNT" -ne 1 ]]; then
+    echo "Expected exactly one canonical vmlinuz, found $CANONICAL_COUNT." >&2
+    printf '%s\n' "$CANONICAL_KERNELS" >&2
+    exit 1
+fi
+[[ "$CANONICAL_KERNELS" == "$CACHYOS_KERNEL_DIR/vmlinuz" ]] || {
+    echo "CachyOS is not the sole canonical bootc kernel." >&2
+    exit 1
+}
+[[ -s "$BASE_KERNEL_DIR/vmlinuz.alternate" ]] || {
+    echo "The signed Bazzite alternate kernel is missing." >&2
+    exit 1
+}
+
+install -d -m 0755 /usr/share/davcos
+cat > /usr/share/davcos/kernel-prototype.txt <<EOF
+Prototype: CachyOS default with Bazzite kernel retained as non-canonical alternate
+CachyOS kernel: $CACHYOS_KERNEL_RELEASE
+Bazzite kernel: $BASE_KERNEL_RELEASE
+Boot entries: not provided by this prototype
+NVIDIA modules: not included
+EOF
+chmod 0644 /usr/share/davcos/kernel-prototype.txt
+
+echo "CachyOS kernel prototype image preparation completed."
+echo "Default kernel: $CACHYOS_KERNEL_RELEASE"
+echo "Retained Bazzite kernel: $BASE_KERNEL_RELEASE"
+echo "No alternate-kernel BLS entry is installed by this prototype."
