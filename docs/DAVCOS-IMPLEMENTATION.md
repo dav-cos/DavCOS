@@ -164,3 +164,17 @@ The Bazzite kernel image must not simply be renamed and described as a recovery 
 ### Latest NVIDIA test attempt
 
 The latest isolated NVIDIA workflow passed shell syntax validation, MOK key-pair validation, kernel setup, and RPM Fusion package installation. It then failed before invoking `akmods`: creating the temporary wrapper under `/usr/local/libexec` failed because the base image's `/usr/local` filesystem layout did not match the assumption made by `install -d`. The wrapper path has therefore been moved to `/run/davcos-akmods-runuser`, avoiding modifications to the base image's `/usr/local` hierarchy. The script now marks the installed `akmods` launcher for restoration immediately after backing it up and before applying the text replacement, so the EXIT trap can restore it even if the replacement fails. A smoke test also verifies that the wrapper actually runs a command as the unprivileged `akmods` account before the launcher is patched. No NVIDIA kernel module compilation has been validated by this attempt; the next CI run must still prove the wrapper, module build/signing for both kernels, and explicit initramfs rebuild/archive checks.
+
+
+### Explicit installation of generated NVIDIA kmod RPMs
+
+The latest isolated CI attempt successfully compiled the NVIDIA Open Kernel Modules for the CachyOS kernel and produced a kernel-specific RPM, but the automatic DNF5 installation step reported that the local package was available but not installed, then returned without installing it. The subsequent `modinfo` lookup therefore failed because the module was not registered in the kernel module tree. This is an installation-stage failure, not a source compilation failure.
+
+The test now handles this stage explicitly, matching the manual RPM installation that was also required in the VM test:
+
+1. Run `akmods` for the requested kernel release.
+2. Locate the generated `kmod-nvidia-*.rpm` under `/var/cache/akmods/nvidia` and select the package whose RPM requirements contain the exact `kernel-uname-r` release.
+3. Inspect the RPM metadata and confirm that it contains the four expected NVIDIA kernel modules.
+4. Install that exact local package with `rpm -Uvh --replacepkgs`, then run `depmod` and verify module discovery, Secure Boot signer metadata, and the Open Kernel Module license.
+
+This explicit local-RPM installation is applied independently to the CachyOS and Bazzite kernel builds. It remains confined to the unpublished test image. The next run must still validate package installation, module signing for both kernels, and both initramfs rebuilds; no production image or Containerfile has been changed.
