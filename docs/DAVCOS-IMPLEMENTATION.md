@@ -197,3 +197,16 @@ The latest isolated NVIDIA test reached explicit installation of the RPM generat
 This RPM package signature is separate from the Secure Boot signature embedded in each kernel module. RPM Fusion's akmods build invokes the kmod-signing stage with the DavCOS MOK private key and public certificate before compressing the modules and packaging them. Therefore, the test now installs this locally generated RPM with RPM's --nosignature option, which skips only package-signature verification. It does not disable Secure Boot, remove module signatures, or relax the subsequent validation: modinfo must still report the exact DavCOS Secure Boot Signing signer for nvidia, nvidia_modeset, nvidia_uvm, and nvidia_drm on each kernel. The open-module license check and explicit initramfs rebuild/archive validation also remain mandatory.
 
 The next CI run must confirm that RPM installation completes, depmod registers the modules, all four modules pass the MOK signer checks for both CachyOS and Bazzite kernels, and both initramfs archives rebuild and parse successfully. This remains an isolated test; no production Containerfile or image has been changed.
+
+### Dracut container warning: missing root-home target
+
+The successful NVIDIA test still reported two dracut messages during kernel RPM scriptlets and the explicit initramfs rebuilds:
+
+- dracut-install: ERROR: installing '/root' to '/root'
+- dracut[E]: No '/dev/log' or 'logger' included for syslog logging
+
+The root-home error is explained by the Bazzite/OSTree filesystem layout: /root is a symlink to /var/roothome, but that target directory is not necessarily present in a freshly extracted OCI build root. Dracut follows the symlink while collecting files for the initramfs and fails to copy the missing target. The same failure has been observed in other containerized Fedora CoreOS/Bazzite-style dracut builds; dracut can continue and produce an archive, but the error should not be left unresolved.
+
+The kernel test now checks the /root symlink and creates /var/roothome with restrictive directory permissions before installing the CachyOS kernel. This is deliberately done before the kernel RPM transaction because its %posttrans scriptlet invokes dracut immediately. The NVIDIA test then reuses that prepared root-home target for its explicit rebuilds. The next workflow run must confirm that the /root installation error disappears and that both initramfs archives remain readable.
+
+The missing /dev/log message is different: it indicates that the container build environment does not provide a syslog socket or logger service. Dracut disables that logging destination and continues using its other output/logging paths. It does not indicate a missing driver or an incomplete initramfs. This warning is retained as a known container-only logging limitation rather than adding a syslog daemon to the test image.
