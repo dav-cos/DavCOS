@@ -178,3 +178,13 @@ The test now handles this stage explicitly, matching the manual RPM installation
 4. Install that exact local package with `rpm -Uvh --replacepkgs`, then run `depmod` and verify module discovery, Secure Boot signer metadata, and the Open Kernel Module license.
 
 This explicit local-RPM installation is applied independently to the CachyOS and Bazzite kernel builds. It remains confined to the unpublished test image. The next run must still validate package installation, module signing for both kernels, and both initramfs rebuilds; no production image or Containerfile has been changed.
+
+
+### NVIDIA kmod RPM metadata and payload inspection correction
+
+The next CI run after adding explicit RPM installation reached the generated package and confirmed that the RPM was present under `/var/cache/akmods/nvidia`. The test's own inspection then stopped before installation because it made two incorrect assumptions about RPM Fusion's package metadata:
+
+- The kernel release is exposed as the RPM capability `kernel-modules-for-kernel = <kernel-release>`, not as a `kernel-uname-r` requirement.
+- The package payload uses hyphenated module filenames and xz compression (for example, `nvidia-modeset.ko.xz`), while `modinfo` accepts normalized module names with underscores.
+
+The test now matches the RPM using the provided `kernel-modules-for-kernel` capability, validates the actual compressed payload filenames, and then installs the exact package using `rpm -Uvh --replacepkgs`. The DNF5 message remains an automatic-installation issue; this change does not mistake the successful RPM build for a successful module installation. The next CI run will determine whether explicit RPM installation completes and whether the resulting modules pass signer and initramfs validation for both kernels.
