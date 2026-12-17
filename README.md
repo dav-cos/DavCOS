@@ -43,6 +43,14 @@ sha256sum --check DavCOS-amd-latest-Live.iso.sha256
 
 For the NVIDIA ISO, use its corresponding checksum file. For development builds, replace latest with develop in the filename.
 
+## Virtual machine integration
+
+DavCOS includes bidirectional clipboard support for KDE Plasma Wayland guests running under QEMU/KVM with a SPICE channel. The standard SPICE guest agent handles host-to-guest clipboard updates; a small user-session bridge forwards guest Wayland clipboard changes to the X11 selection used by `spice-vdagent`.
+
+The bridge is enabled for user sessions but starts only when `/dev/virtio-ports/com.redhat.spice.0` is present. It therefore remains inactive on physical installations and virtual machines that do not expose the SPICE guest-agent channel. The integration requires a SPICE display/channel in the VM configuration and supports clipboard text.
+
+See [SPICE clipboard integration](docs/DAVCOS-IMPLEMENTATION.md#spice-clipboard-integration) for details.
+
 ## Documentation
 
 - [Implementation notes](docs/DAVCOS-IMPLEMENTATION.md): image variants, installer, signing, BTRFS, and validation status.
