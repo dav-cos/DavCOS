@@ -26,6 +26,21 @@ echo "Bazzite DX kernel: ${BASE_KERNEL_RELEASE}"
 
 dnf5 -y install dnf5-plugins sbsigntools dracut policycoreutils
 setsebool -P domain_kernel_load_modules on
+
+# Bazzite/OSTree images keep root's home at /var/roothome and expose it
+# through the /root symlink. The target may be absent in an OCI build
+# container; dracut follows /root while the kernel RPM %posttrans scriptlet
+# creates its initramfs. Create the target before installing another kernel.
+if [[ -L /root ]]; then
+    root_home_target="$(readlink /root)"
+    case "${root_home_target}" in
+        /var/roothome|var/roothome)
+            install -d -m 0700 /var/roothome
+            echo "Prepared the Bazzite root-home target for dracut: /var/roothome"
+            ;;
+    esac
+fi
+
 dnf5 -y copr enable bieszczaders/kernel-cachyos
 dnf5 -y install kernel-cachyos kernel-cachyos-devel-matched
 rpm -q kernel-cachyos kernel-cachyos-core kernel-cachyos-devel-matched
