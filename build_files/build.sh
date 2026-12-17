@@ -16,7 +16,7 @@ install_package_list() {
         sed 's/#.*//' "$package_file" | awk 'NF { print $1 }'
     )
 
-    if (("${#packages[@]}")); then
+    if ((${#packages[@]})); then
         echo "Installing packages from ${package_file}: ${packages[*]}"
         dnf5 install -y "${packages[@]}"
     fi
