@@ -18,7 +18,7 @@ Both images derive from `ghcr.io/ublue-os/bazzite-dx:stable`. The NVIDIA variant
 - **Build DavCOS Live ISO** manually generates a KDE Plasma Live ISO. Its variant input selects the AMD or NVIDIA installation payload.
 - **Build CachyOS kernel prototype** builds and publishes a separate, non-production OCI image from `dev` for UEFI/Secure Boot VM boot testing. It does not modify or publish either production image.
 
-The earlier isolated kernel and NVIDIA build harnesses were retired after validation. The new CachyOS prototype workflow reuses the validated kernel-signing procedure to produce an installable bootc image; it deliberately does not add alternate-kernel BLS entries or NVIDIA modules yet. The Containerfile invokes its build script explicitly through Bash, so the build does not depend on the executable bit being preserved when the script is copied through the scratch context stage.
+The earlier isolated kernel and NVIDIA build harnesses were retired after validation. The new CachyOS prototype workflow reuses the validated kernel-signing procedure to produce an installable bootc image; it deliberately does not add alternate-kernel BLS entries or NVIDIA modules yet. The Containerfile invokes its build script explicitly through Bash, so the build does not depend on the executable bit being preserved when the script is copied through the scratch context stage. See [prototype build notes](docs/KERNEL-PROTOTYPE-BUILD.md) for the initial CI failure and its correction.
 
 The Live ISO uses a shared AMD/Mesa live environment. The selected DavCOS OCI image is embedded in the ISO and installed through Anaconda. The installer is configured for BTRFS. Steam's automatic desktop-session startup is disabled in the Live environment to prevent runtime downloads from exhausting the temporary writable overlay; Steam remains part of the installed DavCOS payload.
 
@@ -47,6 +47,7 @@ For the NVIDIA ISO, use its corresponding checksum file. For development builds,
 
 - [Implementation notes](docs/DAVCOS-IMPLEMENTATION.md): image variants, installer, signing, BTRFS, and validation status.
 - [Kernel and boot architecture](docs/KERNEL-BOOT-ARCHITECTURE.md): CachyOS/Bazzite dual-kernel design, bootc, GRUB, bootupd, and the planned `davcos-kernel` component.
+- [CachyOS prototype build notes](docs/KERNEL-PROTOTYPE-BUILD.md): CI failure diagnosis, correction, and validation status.
 
 ## Status
 
