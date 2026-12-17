@@ -9,15 +9,15 @@ DavCOS is a custom Linux distribution based on **Bazzite DX**, **Universal Blue*
 | ghcr.io/dav-cos/davcos | AMD / Mesa | develop from dev, latest from main |
 | ghcr.io/dav-cos/davcos-nvidia | NVIDIA | develop from dev, latest from main |
 
-Both images derive from ghcr.io/ublue-os/bazzite-dx:stable. The NVIDIA variant currently adds drivers through Universal Blue NVIDIA Open AKMODS, selecting a build compatible with the base image kernel. The CachyOS kernel transition and its matching NVIDIA module build are in progress; see the implementation notes for the staged migration. The stable tag is promoted manually.
+Both images derive from `ghcr.io/ublue-os/bazzite-dx:stable`. The NVIDIA variant currently adds drivers through Universal Blue NVIDIA Open AKMODS, selecting a build compatible with the base image kernel. The planned CachyOS kernel transition and RPM Fusion NVIDIA Open Kernel Module integration have passed isolated build tests but are not yet part of the production images. The `stable` tag is promoted manually.
 
 ## GitHub Actions
 
 - **Build DavCOS images** builds and publishes the OCI images to GHCR.
 - **Build DavCOS disk images** generates the configured disk images, including QCOW2.
 - **Build DavCOS Live ISO** manually generates a KDE Plasma Live ISO. Its variant input selects the AMD or NVIDIA installation payload.
-- **Test CachyOS kernel integration** builds an isolated, unpublished test image from dev to validate the matching CachyOS kernel/devel package pair, MOK kernel signing, and the bootc single-kernel layout. It does not publish or modify the production images.
-- **Test NVIDIA Open Kernel Modules** builds an isolated, unpublished image from dev, forces RPM Fusion's kernel-open build, and checks that NVIDIA modules are built and signed for both the CachyOS default kernel and the retained Bazzite kernel. It does not publish or modify the production images.
+
+The one-off CachyOS kernel and NVIDIA Open Kernel Module test workflows have been removed after successful validation. Their test-only Containerfiles and scripts were removed as well; the validated procedures, results, limitations, and follow-up work are documented in [docs/DAVCOS-IMPLEMENTATION.md](docs/DAVCOS-IMPLEMENTATION.md) and [docs/KERNEL-BOOT-ARCHITECTURE.md](docs/KERNEL-BOOT-ARCHITECTURE.md).
 
 The Live ISO uses a shared AMD/Mesa live environment. The selected DavCOS OCI image is embedded in the ISO and installed through Anaconda. The installer is configured for BTRFS. Steam's automatic desktop-session startup is disabled in the Live environment to prevent runtime downloads from exhausting the temporary writable overlay; Steam remains part of the installed DavCOS payload.
 
@@ -44,14 +44,19 @@ For the NVIDIA ISO, use its corresponding checksum file. For development builds,
 
 ## Documentation
 
-See [docs/DAVCOS-IMPLEMENTATION.md](docs/DAVCOS-IMPLEMENTATION.md) for implementation details, AKMODS, BTRFS, local builds, the installer, and validation status.
+- [Implementation notes](docs/DAVCOS-IMPLEMENTATION.md): image variants, installer, signing, BTRFS, and validation status.
+- [Kernel and boot architecture](docs/KERNEL-BOOT-ARCHITECTURE.md): CachyOS/Bazzite dual-kernel design, bootc, GRUB, bootupd, and the planned `davcos-kernel` component.
 
 ## Status
 
 The AMD and NVIDIA Live ISO pipelines have completed successfully, and their ISO uploads to MEGA have been verified. Both variants have been booted in a UEFI virtual machine with Secure Boot enabled, installed successfully, and confirmed to complete their first boot from disk. BTRFS is used for installation.
 
-The image workflow validates that the Secure Boot signing key matches the public MOK certificate and that the Cosign private key matches the committed public key before publishing. The isolated CachyOS kernel test workflow has passed; it is separate from the production image pipelines.
+The image workflow validates the Secure Boot signing-key pair and the Cosign signing-key pair before publishing.
 
-The isolated NVIDIA Open Kernel Module workflow has now passed: it compiled the NVIDIA Open modules for both the CachyOS default kernel and the retained Bazzite kernel, installed the generated kernel-specific RPMs, verified all four modules against the DavCOS MOK signer, and rebuilt and parsed both initramfs archives. The explicit local RPM installation skips only RPM package-signature verification because the generated kmod RPM is unsigned; the embedded Secure Boot signatures on the modules remain mandatory and were verified. The test also exposed a dracut container warning: Bazzite's /root symlink points to /var/roothome, which is absent in a freshly extracted OCI build root. The kernel test now creates that target before installing CachyOS, so the kernel RPM post-transaction dracut invocation can include root's home directory. A follow-up run must confirm that the /root dracut error disappears. The separate missing /dev/log message is a container logging limitation; dracut disables syslog logging and continues to generate the initramfs. The CachyOS kernel and RPM Fusion NVIDIA modules are not yet enabled in production. Alternate-kernel boot integration remains pending.
+The isolated CachyOS kernel validation completed successfully. It installed the standard CachyOS kernel and matching development package, signed the CachyOS and retained Bazzite kernel images with the DavCOS MOK, preserved a single canonical `vmlinuz` for bootc, generated the required initramfs files, and completed `bootc container lint`.
+
+The isolated NVIDIA Open Kernel Module validation also completed successfully. It built RPM Fusion's Open modules for both the CachyOS and Bazzite kernels, installed the generated kernel-specific RPMs, verified the DavCOS MOK signer and Open module license for all four NVIDIA modules, and rebuilt and parsed both initramfs archives. The Bazzite root-home target was prepared before dracut, eliminating the earlier `/root` copy error. The missing `/dev/log` message remains a non-fatal limitation of the container build environment. The test results are retained in the implementation documentation; the temporary test workflows and their dedicated build files have been removed.
+
+**The production images have not yet migrated to CachyOS.** The NVIDIA production image still uses the matching Universal Blue AKMODS image. The alternate-kernel boot entry, its lifecycle across image updates and rollbacks, and real-hardware boot validation remain to be implemented.
 
 Remaining validation includes testing the NVIDIA image on the MSI RTX 5080 laptop, checking BTRFS snapshot and rollback behavior, and completing the kernel and Secure Boot integration.
