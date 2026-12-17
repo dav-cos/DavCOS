@@ -11,7 +11,7 @@ OS_RELEASE_MODIFIED=0
 AKMODS_SCRIPT=""
 AKMODS_SCRIPT_BACKUP="/run/davcos-akmods.backup"
 AKMODS_SCRIPT_MODIFIED=0
-RUNUSER_WRAPPER="/usr/local/libexec/davcos-akmods-runuser"
+RUNUSER_WRAPPER="/run/davcos-akmods-runuser"
 
 cleanup() {
     local status=$?
@@ -46,8 +46,6 @@ done
 [[ -r "${MOK_KEY}" ]] || { echo "MOK signing key secret is unavailable." >&2; exit 1; }
 [[ -r "${MOK_CERT_DER}" ]] || { echo "MOK certificate secret is unavailable." >&2; exit 1; }
 
-# First install and sign both kernels using the already validated kernel test.
-# This leaves CachyOS as the canonical bootc kernel and Bazzite as an alternate.
 /ctx/test-cachyos-kernel.sh
 
 CACHYOS_KERNEL_RELEASE="$(rpm -q --qf '%{VERSION}-%{RELEASE}.%{ARCH}\n' kernel-cachyos-core)"
@@ -79,15 +77,14 @@ for tool in akmods; do
     }
 done
 getent group akmods >/dev/null || {
-    echo "The akmods group was not created by the RPM Fusion/Fedora packages." >&2
+    echo "The akmods group was not created by the Fedora/RPM Fusion packages." >&2
     exit 1
 }
 
 # akmods normally uses runuser to launch akmodsbuild as the unprivileged
 # "akmods" account. In this build container PAM cannot open a login session,
-# so runuser fails before compilation. Replace only that invocation in the
-# temporary test environment with setpriv: it applies the same target UID,
-# primary GID and supplementary groups without opening a PAM session.
+# so runuser fails before compilation. Use a temporary wrapper under /run
+# and setpriv to apply the target UID/GID/groups without creating a PAM session.
 AKMODS_SCRIPT="$(readlink -f "$(command -v akmods)")"
 [[ -f "${AKMODS_SCRIPT}" ]] || {
     echo "Unable to resolve the installed akmods script." >&2
@@ -98,7 +95,9 @@ AKMODS_SCRIPT="$(readlink -f "$(command -v akmods)")"
     exit 1
 }
 cp -a "${AKMODS_SCRIPT}" "${AKMODS_SCRIPT_BACKUP}"
-install -d -m 0755 /usr/local/libexec
+# Mark the launcher as modified before sed, so the EXIT trap restores it even
+# if the replacement command fails partway through.
+AKMODS_SCRIPT_MODIFIED=1
 cat > "${RUNUSER_WRAPPER}" <<'EOF'
 #!/usr/bin/env bash
 set -euo pipefail
@@ -112,9 +111,9 @@ target_user="$5"
 exec /usr/bin/setpriv --reuid="${target_user}" --regid="${target_user}" --init-groups -- "${shell}" -c "${command_string}"
 EOF
 chmod 0755 "${RUNUSER_WRAPPER}"
-sed -i 's|/sbin/runuser -s /bin/bash -c|/usr/local/libexec/davcos-akmods-runuser -s /bin/bash -c|' "${AKMODS_SCRIPT}"
-AKMODS_SCRIPT_MODIFIED=1
-grep -Fq '/usr/local/libexec/davcos-akmods-runuser -s /bin/bash -c' "${AKMODS_SCRIPT}" || {
+"${RUNUSER_WRAPPER}" -s /bin/bash -c '[[ "$(id -un)" == "akmods" ]]' akmods
+sed -i 's|/sbin/runuser -s /bin/bash -c|/run/davcos-akmods-runuser -s /bin/bash -c|' "${AKMODS_SCRIPT}"
+grep -Fq '/run/davcos-akmods-runuser -s /bin/bash -c' "${AKMODS_SCRIPT}" || {
     echo "Failed to install the non-PAM akmods build-user launcher." >&2
     exit 1
 }
@@ -124,18 +123,10 @@ install -o root -g akmods -m 0640 "${MOK_KEY}" "${AKMODS_KEY}"
 install -o root -g akmods -m 0644 "${MOK_CERT_DER}" "${AKMODS_CERT}"
 install -D -m 0644 "${MOK_CERT_DER}" /usr/share/davcos/secureboot/MOK.der
 
-# Force the RPM Fusion spec to build the open-source kernel module variant.
 install -D -m 0644 /dev/null /etc/rpm/macros.nvidia-kmod
 printf '%%_with_kmod_nvidia_open 1\n' > /etc/rpm/macros.nvidia-kmod
 
 echo "Installing RPM Fusion akmod-nvidia..."
-# RPM Fusion's akmods-ostree-post hook checks /etc/os-release and
-# /run/ostree-booted. Its condition runs the build helper if EITHER
-# OSTREE_VERSION is present OR the ostree marker exists. In this image-build
-# context that invokes akmodsbuild as root and fails. Temporarily remove only
-# OSTREE_VERSION from /etc/os-release, and do not create /run/ostree-booted.
-# Preserve and restore the original file (including a possible symlink) even
-# if the package transaction fails.
 if [[ -f "${OS_RELEASE_FILE}" ]] && grep -q '^OSTREE_VERSION=' "${OS_RELEASE_FILE}"; then
     cp -a "${OS_RELEASE_FILE}" "${OS_RELEASE_BACKUP}"
     OS_RELEASE_MODIFIED=1
@@ -184,10 +175,6 @@ verify_kernel_modules() {
 verify_kernel_modules "${CACHYOS_KERNEL_RELEASE}"
 verify_kernel_modules "${BASE_KERNEL_RELEASE}"
 
-# RPM scriptlets may emit non-fatal dracut errors in the container because
-# they try to include the build host's /root directory. Rebuild both initramfs
-# images explicitly after the NVIDIA modules have been installed, then parse
-# each image to ensure it is a readable dracut archive.
 rebuild_and_validate_initramfs() {
     local kernel_release="$1"
     local initramfs="/usr/lib/modules/${kernel_release}/initramfs.img"
@@ -206,7 +193,6 @@ rebuild_and_validate_initramfs() {
 rebuild_and_validate_initramfs "${CACHYOS_KERNEL_RELEASE}"
 rebuild_and_validate_initramfs "${BASE_KERNEL_RELEASE}"
 
-# The private key is removed by the EXIT trap. Keep only the public certificate.
 [[ -s "${AKMODS_CERT}" ]] || {
     echo "The public akmods certificate is missing." >&2
     exit 1
