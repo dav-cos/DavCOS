@@ -34,8 +34,6 @@ cleanup() {
 }
 trap cleanup EXIT
 
-# Check only tools supplied by the Bazzite DX base image here.
-# akmods is installed below from the Fedora/RPM Fusion repositories.
 for tool in dnf5 rpm modinfo depmod openssl getent readlink setpriv lsinitrd dracut; do
     command -v "${tool}" >/dev/null || {
         echo "Required base-image tool is missing: ${tool}" >&2
@@ -70,21 +68,17 @@ dnf5 -y install \
     "https://mirrors.rpmfusion.org/nonfree/fedora/rpmfusion-nonfree-release-${FEDORA_VERSION}.noarch.rpm"
 
 dnf5 -y install akmods kmodtool rpm-build
-for tool in akmods; do
-    command -v "${tool}" >/dev/null || {
-        echo "Required package tool is still missing after installation: ${tool}" >&2
-        exit 1
-    }
-done
+command -v akmods >/dev/null || {
+    echo "Required package tool is still missing after installation: akmods" >&2
+    exit 1
+}
 getent group akmods >/dev/null || {
     echo "The akmods group was not created by the Fedora/RPM Fusion packages." >&2
     exit 1
 }
 
-# akmods normally uses runuser to launch akmodsbuild as the unprivileged
-# "akmods" account. In this build container PAM cannot open a login session,
-# so runuser fails before compilation. Use a temporary wrapper under /run
-# and setpriv to apply the target UID/GID/groups without creating a PAM session.
+# In this build container PAM cannot open a login session for runuser.
+# setpriv preserves the unprivileged akmods UID/GID/groups without PAM.
 AKMODS_SCRIPT="$(readlink -f "$(command -v akmods)")"
 [[ -f "${AKMODS_SCRIPT}" ]] || {
     echo "Unable to resolve the installed akmods script." >&2
@@ -95,8 +89,6 @@ AKMODS_SCRIPT="$(readlink -f "$(command -v akmods)")"
     exit 1
 }
 cp -a "${AKMODS_SCRIPT}" "${AKMODS_SCRIPT_BACKUP}"
-# Mark the launcher as modified before sed, so the EXIT trap restores it even
-# if the replacement command fails partway through.
 AKMODS_SCRIPT_MODIFIED=1
 cat > "${RUNUSER_WRAPPER}" <<'EOF'
 #!/usr/bin/env bash
@@ -140,12 +132,56 @@ if [[ "${OS_RELEASE_MODIFIED}" == "1" ]]; then
 fi
 rpm -q akmod-nvidia
 
+install_kmod_rpm_for_kernel() {
+    local kernel_release="$1"
+    local rpm_file=""
+    local candidate
+    local requirements
+    local payload
+
+    echo "Locating the generated NVIDIA kmod RPM for ${kernel_release}..."
+    while IFS= read -r -d '' candidate; do
+        requirements="$(rpm -qp --requires "${candidate}" 2>/dev/null || true)"
+        if grep -Fqx "kernel-uname-r = ${kernel_release}" <<< "${requirements}"; then
+            rpm_file="${candidate}"
+            break
+        fi
+    done < <(find /var/cache/akmods/nvidia -type f -name 'kmod-nvidia-*.rpm' -print0 2>/dev/null)
+
+    [[ -n "${rpm_file}" ]] || {
+        echo "No generated kmod-nvidia RPM requiring kernel-uname-r = ${kernel_release} was found." >&2
+        find /var/cache/akmods/nvidia -type f -name '*.rpm' -print >&2 2>/dev/null || true
+        exit 1
+    }
+
+    echo "Inspecting generated package: ${rpm_file}"
+    rpm -qp --qf 'Package: %{NAME}-%{VERSION}-%{RELEASE}.%{ARCH}\n' "${rpm_file}"
+    payload="$(rpm -qpl "${rpm_file}")"
+    for module in nvidia.ko nvidia_modeset.ko nvidia_uvm.ko nvidia_drm.ko; do
+        grep -Eq "/${module}(\\.(xz|zst|gz))?$" <<< "${payload}" || {
+            echo "Generated RPM does not contain expected module: ${module}" >&2
+            exit 1
+        }
+    done
+
+    echo "Installing the generated kmod RPM explicitly with rpm..."
+    rpm -Uvh --replacepkgs "${rpm_file}"
+    rpm -q "$(rpm -qp --qf '%{NAME}' "${rpm_file}")"
+}
+
 verify_kernel_modules() {
     local kernel_release="$1"
     local module module_path signer license
 
     echo "Building NVIDIA Open Kernel Modules for ${kernel_release}..."
     akmods --force --rebuild --kernels "${kernel_release}" --akmod nvidia --verbose
+
+    # RPM Fusion's akmods build generated the package, but DNF5 reported
+    # "available, but not installed" in the previous CI run. Install that
+    # exact kernel-specific RPM explicitly, as in the successful VM test.
+    if ! modinfo -k "${kernel_release}" -n nvidia >/dev/null 2>&1; then
+        install_kmod_rpm_for_kernel "${kernel_release}"
+    fi
     depmod -a "${kernel_release}"
 
     for module in nvidia nvidia_modeset nvidia_uvm nvidia_drm; do
