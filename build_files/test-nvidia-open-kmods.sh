@@ -136,20 +136,21 @@ install_kmod_rpm_for_kernel() {
     local kernel_release="$1"
     local rpm_file=""
     local candidate
-    local requirements
+    local provides
     local payload
+    local module_file
 
     echo "Locating the generated NVIDIA kmod RPM for ${kernel_release}..."
     while IFS= read -r -d '' candidate; do
-        requirements="$(rpm -qp --requires "${candidate}" 2>/dev/null || true)"
-        if grep -Fqx "kernel-uname-r = ${kernel_release}" <<< "${requirements}"; then
+        provides="$(rpm -qp --provides "${candidate}" 2>/dev/null || true)"
+        if grep -Fqx "kernel-modules-for-kernel = ${kernel_release}" <<< "${provides}"; then
             rpm_file="${candidate}"
             break
         fi
     done < <(find /var/cache/akmods/nvidia -type f -name 'kmod-nvidia-*.rpm' -print0 2>/dev/null)
 
     [[ -n "${rpm_file}" ]] || {
-        echo "No generated kmod-nvidia RPM requiring kernel-uname-r = ${kernel_release} was found." >&2
+        echo "No generated kmod-nvidia RPM providing kernel-modules-for-kernel = ${kernel_release} was found." >&2
         find /var/cache/akmods/nvidia -type f -name '*.rpm' -print >&2 2>/dev/null || true
         exit 1
     }
@@ -157,9 +158,12 @@ install_kmod_rpm_for_kernel() {
     echo "Inspecting generated package: ${rpm_file}"
     rpm -qp --qf 'Package: %{NAME}-%{VERSION}-%{RELEASE}.%{ARCH}\n' "${rpm_file}"
     payload="$(rpm -qpl "${rpm_file}")"
-    for module in nvidia.ko nvidia_modeset.ko nvidia_uvm.ko nvidia_drm.ko; do
-        grep -Eq "/${module}(\\.(xz|zst|gz))?$" <<< "${payload}" || {
-            echo "Generated RPM does not contain expected module: ${module}" >&2
+    # RPM Fusion stores module filenames with hyphens and xz compression,
+    # while modinfo exposes normalized module names with underscores.
+    for module_file in nvidia.ko.xz nvidia-modeset.ko.xz nvidia-uvm.ko.xz nvidia-drm.ko.xz; do
+        grep -Fq "/${module_file}" <<< "${payload}" || {
+            echo "Generated RPM does not contain expected module payload: ${module_file}" >&2
+            printf '%s\n' "${payload}" >&2
             exit 1
         }
     done
