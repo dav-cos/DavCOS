@@ -8,10 +8,19 @@ AKMODS_CERT="/etc/pki/akmods/certs/public_key.der"
 OS_RELEASE_FILE="/etc/os-release"
 OS_RELEASE_BACKUP="/run/davcos-os-release.backup"
 OS_RELEASE_MODIFIED=0
+AKMODS_SCRIPT=""
+AKMODS_SCRIPT_BACKUP="/run/davcos-akmods.backup"
+AKMODS_SCRIPT_MODIFIED=0
+RUNUSER_WRAPPER="/usr/local/libexec/davcos-akmods-runuser"
 
 cleanup() {
     local status=$?
     rm -f "${AKMODS_KEY}"
+    if [[ "${AKMODS_SCRIPT_MODIFIED}" == "1" && -f "${AKMODS_SCRIPT_BACKUP}" ]]; then
+        cp -a "${AKMODS_SCRIPT_BACKUP}" "${AKMODS_SCRIPT}"
+        rm -f "${AKMODS_SCRIPT_BACKUP}"
+    fi
+    rm -f "${RUNUSER_WRAPPER}"
     if [[ "${OS_RELEASE_MODIFIED}" == "1" && -f "${OS_RELEASE_BACKUP}" ]]; then
         cp -a "${OS_RELEASE_BACKUP}" "${OS_RELEASE_FILE}"
         rm -f "${OS_RELEASE_BACKUP}"
@@ -27,7 +36,7 @@ trap cleanup EXIT
 
 # Check only tools supplied by the Bazzite DX base image here.
 # akmods is installed below from the Fedora/RPM Fusion repositories.
-for tool in dnf5 rpm modinfo depmod openssl getent; do
+for tool in dnf5 rpm modinfo depmod openssl getent readlink setpriv lsinitrd dracut; do
     command -v "${tool}" >/dev/null || {
         echo "Required base-image tool is missing: ${tool}" >&2
         exit 1
@@ -71,6 +80,42 @@ for tool in akmods; do
 done
 getent group akmods >/dev/null || {
     echo "The akmods group was not created by the RPM Fusion/Fedora packages." >&2
+    exit 1
+}
+
+# akmods normally uses runuser to launch akmodsbuild as the unprivileged
+# "akmods" account. In this build container PAM cannot open a login session,
+# so runuser fails before compilation. Replace only that invocation in the
+# temporary test environment with setpriv: it applies the same target UID,
+# primary GID and supplementary groups without opening a PAM session.
+AKMODS_SCRIPT="$(readlink -f "$(command -v akmods)")"
+[[ -f "${AKMODS_SCRIPT}" ]] || {
+    echo "Unable to resolve the installed akmods script." >&2
+    exit 1
+}
+[[ "$(grep -Foc '/sbin/runuser -s /bin/bash -c' "${AKMODS_SCRIPT}")" == "1" ]] || {
+    echo "The installed akmods script does not contain the expected runuser invocation." >&2
+    exit 1
+}
+cp -a "${AKMODS_SCRIPT}" "${AKMODS_SCRIPT_BACKUP}"
+install -d -m 0755 /usr/local/libexec
+cat > "${RUNUSER_WRAPPER}" <<'EOF'
+#!/usr/bin/env bash
+set -euo pipefail
+if [[ "$#" -ne 5 || "$1" != "-s" || "$3" != "-c" ]]; then
+    echo "Unexpected runuser arguments in the DavCOS akmods test wrapper." >&2
+    exit 2
+fi
+shell="$2"
+command_string="$4"
+target_user="$5"
+exec /usr/bin/setpriv --reuid="${target_user}" --regid="${target_user}" --init-groups -- "${shell}" -c "${command_string}"
+EOF
+chmod 0755 "${RUNUSER_WRAPPER}"
+sed -i 's|/sbin/runuser -s /bin/bash -c|/usr/local/libexec/davcos-akmods-runuser -s /bin/bash -c|' "${AKMODS_SCRIPT}"
+AKMODS_SCRIPT_MODIFIED=1
+grep -Fq '/usr/local/libexec/davcos-akmods-runuser -s /bin/bash -c' "${AKMODS_SCRIPT}" || {
+    echo "Failed to install the non-PAM akmods build-user launcher." >&2
     exit 1
 }
 
@@ -138,6 +183,28 @@ verify_kernel_modules() {
 
 verify_kernel_modules "${CACHYOS_KERNEL_RELEASE}"
 verify_kernel_modules "${BASE_KERNEL_RELEASE}"
+
+# RPM scriptlets may emit non-fatal dracut errors in the container because
+# they try to include the build host's /root directory. Rebuild both initramfs
+# images explicitly after the NVIDIA modules have been installed, then parse
+# each image to ensure it is a readable dracut archive.
+rebuild_and_validate_initramfs() {
+    local kernel_release="$1"
+    local initramfs="/usr/lib/modules/${kernel_release}/initramfs.img"
+
+    echo "Rebuilding initramfs for ${kernel_release}..."
+    HOME=/tmp dracut --force --no-hostonly --kver "${kernel_release}" \
+        --reproducible --zstd "${initramfs}"
+    [[ -s "${initramfs}" ]] || {
+        echo "dracut did not produce an initramfs for ${kernel_release}." >&2
+        exit 1
+    }
+    lsinitrd "${initramfs}" >/dev/null
+    echo "Validated initramfs: ${initramfs} ($(stat -c '%s bytes' "${initramfs}"))"
+}
+
+rebuild_and_validate_initramfs "${CACHYOS_KERNEL_RELEASE}"
+rebuild_and_validate_initramfs "${BASE_KERNEL_RELEASE}"
 
 # The private key is removed by the EXIT trap. Keep only the public certificate.
 [[ -s "${AKMODS_CERT}" ]] || {
