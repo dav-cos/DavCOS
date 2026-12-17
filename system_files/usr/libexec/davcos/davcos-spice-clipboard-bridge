@@ -1,0 +1,7 @@
+#!/usr/bin/env bash
+set -euo pipefail
+
+# Forward Wayland clipboard changes to the X11 selection consumed by spice-vdagent.
+exec /usr/bin/wl-paste --watch /usr/bin/bash -c '
+    /usr/bin/wl-paste --no-newline | /usr/bin/xclip -selection clipboard -i
+'
