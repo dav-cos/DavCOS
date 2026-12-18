@@ -45,7 +45,15 @@ sudo mokutil --test-key /etc/pki/akmods/certs/akmods-ublue.der
 sudo mokutil --test-key /usr/share/davcos/secureboot/MOK.der
 ```
 
-If the DavCOS certificate was downloaded only for the enrollment request and is not installed at the path above, use the public certificate from the trust repository when running the final `--test-key` check.
+If the DavCOS certificate was downloaded only for the enrollment request and is not installed at the path above, retrieve and verify the public certificate before testing it:
+
+```bash
+curl --fail --silent --show-error --location \
+  https://raw.githubusercontent.com/dav-cos/davcos-trust/main/mok/MOK.der \
+  --output /tmp/DavCOS-MOK.der
+echo "0640b7985466f922680680aca26deb9af1c01a25dd3ff8ad242333f8d86a95dd  /tmp/DavCOS-MOK.der" | sha256sum --check
+sudo mokutil --test-key /tmp/DavCOS-MOK.der
+```
 
 ## Requirements and safety
 
