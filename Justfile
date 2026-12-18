@@ -496,7 +496,7 @@ enroll-secure-boot-keys:
             --output "$DAVCOS_MOK_CERT"
     fi
 
-    if ! printf '%s  %s\\n' "$DAVCOS_MOK_SHA256" "$DAVCOS_MOK_CERT" | sha256sum --check --status; then
+    if ! printf '%s  %s\n' "$DAVCOS_MOK_SHA256" "$DAVCOS_MOK_CERT" | sha256sum --check --status; then
         echo "DavCOS MOK certificate checksum mismatch; refusing to enroll it." >&2
         exit 1
     fi
@@ -525,7 +525,7 @@ enroll-secure-boot-keys:
     sudo mokutil --timeout -1
 
     echo "The following certificate(s) will be queued for enrollment:"
-    printf '  - %s\\n' "${PENDING_KEYS[@]}"
+    printf '  - %s\n' "${PENDING_KEYS[@]}"
     echo "Set a temporary MOK password when prompted. The same password authorizes all keys in this request."
 
     sudo mokutil --import "${PENDING_KEYS[@]}"
