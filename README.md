@@ -51,11 +51,16 @@ The bridge is enabled for user sessions but starts only when `/dev/virtio-ports/
 
 See [SPICE clipboard integration](docs/DAVCOS-IMPLEMENTATION.md#spice-clipboard-integration) for details.
 
+## Secure Boot
+
+Enroll both the Universal Blue and DavCOS MOK certificates on an installed UEFI system with `just enroll-secure-boot-keys`. The command checks existing enrollments, validates the DavCOS public certificate, and queues any missing certificates together for confirmation in MokManager. See [Secure Boot key enrollment](docs/SECURE-BOOT.md) for requirements and verification.
+
 ## Documentation
 
 - [Implementation notes](docs/DAVCOS-IMPLEMENTATION.md): image variants, installer, signing, BTRFS, and validation status.
 - [Kernel and boot architecture](docs/KERNEL-BOOT-ARCHITECTURE.md): CachyOS/Bazzite dual-kernel design, bootc, GRUB, bootupd, and the planned `davcos-kernel` component.
 - [CachyOS prototype build notes](docs/KERNEL-PROTOTYPE-BUILD.md): CI failure diagnosis, correction, and validation status.
+- [Secure Boot key enrollment](docs/SECURE-BOOT.md): combined Universal Blue and DavCOS MOK enrollment and verification.
 
 ## Status
 
