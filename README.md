@@ -43,6 +43,27 @@ sha256sum --check DavCOS-amd-latest-Live.iso.sha256
 
 For the NVIDIA ISO, use its corresponding checksum file. For development builds, replace latest with develop in the filename.
 
+## Live ISO installer diagnostics
+
+The Live ISO keeps Anaconda's standard WebUI. It does not replace the installer interface or wrap the bootc deployment command.
+
+Anaconda writes its normal diagnostic logs under `/tmp`, including `anaconda.log`, `program.log`, `storage.log`, and `syslog`. On successful installation, Anaconda copies its logs to `/var/log/anaconda/` on the installed system. On a fatal installation error, DavCOS runs a Kickstart `%onerror` handler that requests an Anaconda diagnostic bundle and creates a compressed archive under `/tmp`.
+
+For persistent recovery after a failed installation, connect a writable USB drive (or a second VM disk) with the filesystem label `DAVCOS_LOGS` before starting the installer. The handler copies the archive to the volume's `DavCOS/` directory. If no such volume is available, the archive remains in the live installer RAM disk and must be copied elsewhere before rebooting or powering off. The Anaconda `sensitive-info.log` is deliberately excluded.
+
+For VM log streaming, expose a virtio-serial channel named `org.fedoraproject.anaconda.log.0`. Anaconda detects this standard channel automatically; no custom installer UI or additional kernel argument is required. For a libvirt VM, add this device to its domain XML and start a host listener before booting the VM:
+
+```xml
+<channel type='tcp'>
+  <source mode='connect' host='127.0.0.1' service='6080'/>
+  <target type='virtio' name='org.fedoraproject.anaconda.log.0'/>
+</channel>
+```
+
+On the host, run `nc -l 6080 > DavCOS-anaconda.log` before starting the VM. The listener must be available when the guest connects. Review diagnostic archives before sharing them because installer logs can contain system and storage details.
+
+See [installer logging and failure recovery](docs/DAVCOS-IMPLEMENTATION.md#installer-logging-and-failure-recovery) for the full procedure.
+
 ## Virtual machine integration
 
 DavCOS includes bidirectional clipboard support for KDE Plasma Wayland guests running under QEMU/KVM with a SPICE channel. The standard SPICE guest agent handles host-to-guest clipboard updates; a small user-session bridge forwards guest Wayland clipboard changes to the X11 selection used by `spice-vdagent`.

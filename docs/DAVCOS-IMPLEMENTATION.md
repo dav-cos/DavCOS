@@ -126,6 +126,67 @@ When dispatched from `dev` or `main`, the workflow also publishes the selected v
 
 The MEGA remote is configured through GitHub Actions repository-level configuration. The workflow uses rclone 1.76.1. Since the rclone MEGA backend does not expose hashes, it verifies remote sizes and publishes the local SHA-256 checksum as a sidecar file.
 
+### Installer logging and failure recovery
+
+The installer retains Anaconda's standard WebUI and native logging pipeline. No GTK add-on, custom progress interface, or wrapper around the Kickstart `bootc` command is used.
+
+#### Standard Anaconda logs
+
+During installation, Anaconda writes diagnostic files under `/tmp`. The most useful files for DavCOS deployment diagnosis are:
+
+| Log | Purpose |
+|---|---|
+| `/tmp/anaconda.log` | General installer activity and installation-step transitions. |
+| `/tmp/program.log` | External commands launched by Anaconda and their output; this is the primary log to inspect for the native bootc deployment command. |
+| `/tmp/storage.log` | Disk discovery, partitioning, and storage operations. |
+| `/tmp/syslog` | Kernel and system-service messages. |
+| `/tmp/packaging.log`, `/tmp/dnf*.log` | Package-management activity in the live installer. |
+| `/tmp/dbus.log`, `/tmp/journal.log`, `/tmp/ks-script*.log` | Additional installer and Kickstart diagnostics when generated. |
+
+The exact set of files depends on the Anaconda build and the installation path. On a successful installation, Anaconda copies its logs to `/var/log/anaconda/` on the installed system. The native `program.log` is therefore available there after a successful deployment.
+
+#### VM live forwarding
+
+Anaconda supports forwarding its logs through a virtio-serial port. The standard port name is `org.fedoraproject.anaconda.log.0`; Anaconda automatically uses it when the device is present. DavCOS does not force this channel on physical systems and does not add a boot argument solely for logging.
+
+For a libvirt VM, add the following channel inside the domain's `<devices>` element:
+
+```xml
+<channel type='tcp'>
+  <source mode='connect' host='127.0.0.1' service='6080'/>
+  <target type='virtio' name='org.fedoraproject.anaconda.log.0'/>
+</channel>
+```
+
+Start a listener on the host before powering on the VM:
+
+```bash
+nc -l 6080 > DavCOS-anaconda.log
+```
+
+The guest connects to the host listener and streams Anaconda log messages into the file. Keep the listener running throughout the installation. If the channel is absent, Anaconda continues using its normal local logs.
+
+#### Persistent archive after a fatal error
+
+A failed installation normally leaves its logs in the installer's RAM disk, which is lost on reboot or power-off. DavCOS adds a Kickstart `%onerror` handler that invokes:
+
+```
+/usr/libexec/davcos/save-installer-logs
+```
+
+The handler:
+
+1. Requests Anaconda's diagnostic bundle with `SIGUSR2` when the Anaconda process is still available.
+2. Collects the general, program, storage, system, packaging, DNF, journal, and Kickstart logs that exist.
+3. Creates `/tmp/DavCOS-install-failure-<timestamp>.tar.gz`.
+4. Looks for a writable filesystem labelled exactly `DAVCOS_LOGS` and copies the archive into its `DavCOS/` directory.
+
+For bare-metal troubleshooting, connect a dedicated writable USB volume labelled `DAVCOS_LOGS` before starting the Live ISO. The same mechanism can use a second virtual disk in a VM. The volume is not formatted or partitioned by the installer. If no matching volume is present or writable, the archive remains in the installer RAM disk; copy it to another system or removable drive before rebooting. The handler never assumes that the installation target is mounted or that the bootc deployment succeeded.
+
+The Anaconda `sensitive-info.log` is intentionally excluded from the archive. Other installer logs can still disclose hostnames, storage layouts, and command output, so review the archive before sharing it.
+
+The Kickstart error handler is best-effort: it must not replace the original installation error or prevent Anaconda from presenting its normal failure screen. The VM forwarding path and the USB archive path still require end-to-end validation on the newly built ISO, including a controlled deployment failure.
+
 ### Live ISO validation
 
 The AMD and NVIDIA Live ISO pipelines have completed successfully, and the MEGA uploads have been verified. Both ISO variants have been booted in a UEFI virtual machine with Secure Boot enabled. Anaconda installation has completed successfully for both payloads, and the installed systems have completed their first boot from disk. The installer uses BTRFS.
