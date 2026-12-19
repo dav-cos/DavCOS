@@ -60,7 +60,7 @@ For VM log streaming, expose a virtio-serial channel named `org.fedoraproject.an
 </channel>
 ```
 
-On the host, run `nc -l 6080 > DavCOS-anaconda.log` before starting the VM. The listener must be available when the guest connects. Review diagnostic archives before sharing them because installer logs can contain system and storage details.
+On the host, run `nc -l 127.0.0.1 6080 > DavCOS-anaconda.log` before starting the VM. The listener must be available when the guest connects. Review diagnostic archives before sharing them because installer logs can contain system and storage details.
 
 See [installer logging and failure recovery](docs/DAVCOS-IMPLEMENTATION.md#installer-logging-and-failure-recovery) for the full procedure.
 

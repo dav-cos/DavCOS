@@ -161,7 +161,7 @@ For a libvirt VM, add the following channel inside the domain's `<devices>` elem
 Start a listener on the host before powering on the VM:
 
 ```bash
-nc -l 6080 > DavCOS-anaconda.log
+nc -l 127.0.0.1 6080 > DavCOS-anaconda.log
 ```
 
 The guest connects to the host listener and streams Anaconda log messages into the file. Keep the listener running throughout the installation. If the channel is absent, Anaconda continues using its normal local logs.
