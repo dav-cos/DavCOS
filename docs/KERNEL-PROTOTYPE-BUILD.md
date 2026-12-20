@@ -43,3 +43,18 @@ The corrected workflow must pass the image build, image inspection, and GHCR pub
 ## Scope and safety
 
 The prototype remains isolated from `Containerfile` and `Containerfile.nvidia`. It publishes only to `ghcr.io/dav-cos/davcos-kernel-prototype` from the `dev` branch. The production image definitions and `main` branch are not modified by this fix.
+
+
+## Shared DavCOS system features
+
+The bootable prototype now runs the common `build_files/build.sh` before the CachyOS kernel build. Its build context includes both `build_files/` and `system_files/`, so the prototype receives the same shared packages and system overlay as the regular AMD image.
+
+This includes:
+
+- `spice-vdagent`, `wl-clipboard`, and `xclip`;
+- the `davcos-spice-clipboard.service` user unit and its Wayland-to-X11 bridge;
+- the system-wide `ujust enroll-secure-boot-keys` recipe and its MOK enrollment helper.
+
+The Containerfile checks that these files and packages are present in the final image. This prevents a future kernel-only prototype build from silently dropping the common DavCOS desktop integration.
+
+The SPICE clipboard bridge still requires a SPICE display and the `com.redhat.spice.0` virtio-serial channel in the VM. Its guest-to-host path is specifically the Wayland clipboard to the X11 selection consumed by `spice-vdagent`; see [implementation notes](DAVCOS-IMPLEMENTATION.md#spice-clipboard-integration).
