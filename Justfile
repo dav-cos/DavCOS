@@ -340,27 +340,27 @@ _build-bib $target_image $tag $type $config: (_rootful_load_image target_image t
 _rebuild-bib $target_image $tag $type $config: (build target_image tag) && (_build-bib target_image tag type config)
 
 # Build a QCOW2 virtual machine image
-[group('Build Virtal Machine Image')]
+[group('Build Virtual Machine Image')]
 build-qcow2 $target_image=("localhost/" + image_name) $tag=default_tag: && (_build-bib target_image tag "qcow2" "disk_config/disk.toml")
 
 # Build a RAW virtual machine image
-[group('Build Virtal Machine Image')]
+[group('Build Virtual Machine Image')]
 build-raw $target_image=("localhost/" + image_name) $tag=default_tag: && (_build-bib target_image tag "raw" "disk_config/disk.toml")
 
 # Build an ISO virtual machine image
-[group('Build Virtal Machine Image')]
+[group('Build Virtual Machine Image')]
 build-iso $target_image=("localhost/" + image_name) $tag=default_tag: && (_build-bib target_image tag "iso" "disk_config/iso.toml")
 
 # Rebuild a QCOW2 virtual machine image
-[group('Build Virtal Machine Image')]
+[group('Build Virtual Machine Image')]
 rebuild-qcow2 $target_image=("localhost/" + image_name) $tag=default_tag: && (_rebuild-bib target_image tag "qcow2" "disk_config/disk.toml")
 
 # Rebuild a RAW virtual machine image
-[group('Build Virtal Machine Image')]
+[group('Build Virtual Machine Image')]
 rebuild-raw $target_image=("localhost/" + image_name) $tag=default_tag: && (_rebuild-bib target_image tag "raw" "disk_config/disk.toml")
 
 # Rebuild an ISO virtual machine image
-[group('Build Virtal Machine Image')]
+[group('Build Virtual Machine Image')]
 rebuild-iso $target_image=("localhost/" + image_name) $tag=default_tag: && (_rebuild-bib target_image tag "iso" "disk_config/iso.toml")
 
 # Run a virtual machine with the specified image type and configuration
@@ -406,19 +406,19 @@ _run-vm $target_image $tag $type $config:
     podman run "${run_args[@]}"
 
 # Run a virtual machine from a QCOW2 image
-[group('Run Virtal Machine')]
+[group('Run Virtual Machine')]
 run-vm-qcow2 $target_image=("localhost/" + image_name) $tag=default_tag: && (_run-vm target_image tag "qcow2" "disk_config/disk.toml")
 
 # Run a virtual machine from a RAW image
-[group('Run Virtal Machine')]
+[group('Run Virtual Machine')]
 run-vm-raw $target_image=("localhost/" + image_name) $tag=default_tag: && (_run-vm target_image tag "raw" "disk_config/disk.toml")
 
 # Run a virtual machine from an ISO
-[group('Run Virtal Machine')]
+[group('Run Virtual Machine')]
 run-vm-iso $target_image=("localhost/" + image_name) $tag=default_tag: && (_run-vm target_image tag "iso" "disk_config/iso.toml")
 
 # Run a virtual machine using systemd-vmspawn
-[group('Run Virtal Machine')]
+[group('Run Virtual Machine')]
 spawn-vm rebuild="0" type="qcow2" ram="6G":
     #!/usr/bin/env bash
 
@@ -459,80 +459,3 @@ format:
     # Run shfmt on all Bash scripts
     find . -iname "*.sh" -type f -exec shfmt --write "{}" ';'
 
-# Enroll the Universal Blue and DavCOS Secure Boot certificates together.
-[group('Secure Boot')]
-enroll-secure-boot-keys:
-    #!/usr/bin/env bash
-    set -euo pipefail
-
-    UBLUE_MOK_CERT="/etc/pki/akmods/certs/akmods-ublue.der"
-    DAVCOS_MOK_CERT="/usr/share/davcos/secureboot/MOK.der"
-    DAVCOS_MOK_URL="https://raw.githubusercontent.com/dav-cos/davcos-trust/main/mok/MOK.der"
-    DAVCOS_MOK_SHA256="0640b7985466f922680680aca26deb9af1c01a25dd3ff8ad242333f8d86a95dd"
-
-    for tool in mokutil curl sha256sum; do
-        command -v "$tool" >/dev/null 2>&1 || {
-            echo "Required command not found: $tool" >&2
-            exit 1
-        }
-    done
-
-    if [[ ! -d /sys/firmware/efi/efivars ]]; then
-        echo "MOK enrollment requires a UEFI boot with EFI variables available." >&2
-        exit 1
-    fi
-
-    if [[ ! -s "$UBLUE_MOK_CERT" ]]; then
-        echo "Universal Blue MOK certificate not found: $UBLUE_MOK_CERT" >&2
-        exit 1
-    fi
-
-    WORK_DIR="$(mktemp -d)"
-    trap 'rm -rf "$WORK_DIR"' EXIT
-
-    if [[ ! -s "$DAVCOS_MOK_CERT" ]]; then
-        DAVCOS_MOK_CERT="$WORK_DIR/DavCOS-MOK.der"
-        curl --fail --silent --show-error --location "$DAVCOS_MOK_URL" \
-            --output "$DAVCOS_MOK_CERT"
-    fi
-
-    if ! printf '%s  %s\n' "$DAVCOS_MOK_SHA256" "$DAVCOS_MOK_CERT" | sha256sum --check --status; then
-        echo "DavCOS MOK certificate checksum mismatch; refusing to enroll it." >&2
-        exit 1
-    fi
-
-    sudo -v
-
-    PENDING_KEYS=()
-
-    if sudo mokutil --test-key "$UBLUE_MOK_CERT" >/dev/null 2>&1; then
-        echo "Universal Blue MOK is already enrolled."
-    else
-        PENDING_KEYS+=("$UBLUE_MOK_CERT")
-    fi
-
-    if sudo mokutil --test-key "$DAVCOS_MOK_CERT" >/dev/null 2>&1; then
-        echo "DavCOS MOK is already enrolled."
-    else
-        PENDING_KEYS+=("$DAVCOS_MOK_CERT")
-    fi
-
-    if [[ "${#PENDING_KEYS[@]}" -eq 0 ]]; then
-        echo "Both Secure Boot certificates are already enrolled."
-        exit 0
-    fi
-
-    sudo mokutil --timeout -1
-
-    echo "The following certificate(s) will be queued for enrollment:"
-    printf '  - %s\n' "${PENDING_KEYS[@]}"
-    echo "Set a temporary MOK password when prompted. The same password authorizes all keys in this request."
-
-    sudo mokutil --import "${PENDING_KEYS[@]}"
-
-    echo
-    echo "Pending MOK enrollment request(s):"
-    sudo mokutil --list-new
-    echo
-    echo "Reboot and use MokManager to select Enroll MOK, confirm the listed certificates, and enter the temporary password."
-    echo "After booting, verify enrollment with: mokutil --test-key <certificate.der>"
