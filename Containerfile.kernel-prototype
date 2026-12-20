@@ -1,14 +1,16 @@
 # Bootable CachyOS kernel prototype for VM validation only.
-# This image is separate from both production DavCOS variants.
+# Reuse the common DavCOS system overlay and packages without changing production images.
 
 FROM scratch AS ctx
-COPY build_files/build-kernel-prototype.sh /
+COPY build_files /
+COPY system_files /system_files
 
 FROM ghcr.io/ublue-os/bazzite-dx:stable AS kernel-prototype
 
 RUN --mount=type=bind,from=ctx,source=/,target=/ctx \
     --mount=type=secret,id=davcos-mok-key,target=/run/secrets/davcos-mok.key,required=true \
     --mount=type=secret,id=davcos-mok-cert,target=/run/secrets/davcos-mok.der,required=true \
+    bash /ctx/build.sh && \
     bash /ctx/build-kernel-prototype.sh
 
 RUN --network=none bootc container lint
@@ -19,4 +21,9 @@ RUN --network=none \
     && test -s /usr/lib/modules/*/vmlinuz \
     && test -s /usr/lib/modules/*/vmlinuz.alternate \
     && test "$(find /usr/lib/modules -mindepth 2 -maxdepth 2 -type f -name initramfs.img | wc -l)" -eq 2 \
-    && find /usr/lib/modules -mindepth 2 -maxdepth 2 -type f -name initramfs.img -exec test -s {} \;
+    && find /usr/lib/modules -mindepth 2 -maxdepth 2 -type f -name initramfs.img -exec test -s {} \; \
+    && test -s /usr/share/ublue-os/just/60-custom.just \
+    && test -s /usr/libexec/davcos/enroll-secure-boot-keys \
+    && test -s /usr/lib/systemd/user/davcos-spice-clipboard.service \
+    && test -s /usr/libexec/davcos/davcos-spice-clipboard-bridge \
+    && rpm -q spice-vdagent wl-clipboard xclip
