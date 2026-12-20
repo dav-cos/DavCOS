@@ -8,15 +8,11 @@ fi
 
 UBLUE_MOK_CERT="/etc/pki/akmods/certs/akmods-ublue.der"
 DAVCOS_MOK_CERT="/usr/share/davcos/secureboot/MOK.der"
-DAVCOS_MOK_URL="https://raw.githubusercontent.com/dav-cos/davcos-trust/main/mok/MOK.der"
-DAVCOS_MOK_SHA256="0640b7985466f922680680aca26deb9af1c01a25dd3ff8ad242333f8d86a95dd"
 
-for tool in mokutil curl sha256sum; do
-    command -v "$tool" >/dev/null 2>&1 || {
-        echo "Required command not found: $tool" >&2
-        exit 1
-    }
-done
+command -v mokutil >/dev/null 2>&1 || {
+    echo "Required command not found: mokutil" >&2
+    exit 1
+}
 
 if [[ ! -d /sys/firmware/efi/efivars ]]; then
     echo "MOK enrollment requires a UEFI boot with EFI variables available." >&2
@@ -28,36 +24,29 @@ if [[ ! -s "$UBLUE_MOK_CERT" ]]; then
     exit 1
 fi
 
-WORK_DIR="$(mktemp -d)"
-trap 'rm -rf "$WORK_DIR"' EXIT
-
 if [[ ! -s "$DAVCOS_MOK_CERT" ]]; then
-    DAVCOS_MOK_CERT="$WORK_DIR/DavCOS-MOK.der"
-    curl --fail --silent --show-error --location "$DAVCOS_MOK_URL" \
-        --output "$DAVCOS_MOK_CERT"
-fi
-
-if ! printf '%s  %s\n' "$DAVCOS_MOK_SHA256" "$DAVCOS_MOK_CERT" | sha256sum --check --status; then
-    echo "DavCOS MOK certificate checksum mismatch; refusing to enroll it." >&2
+    echo "DavCOS MOK certificate not found: $DAVCOS_MOK_CERT" >&2
     exit 1
 fi
 
 PENDING_KEYS=()
 
-if mokutil --test-key "$UBLUE_MOK_CERT" >/dev/null 2>&1; then
-    echo "Universal Blue MOK is already enrolled."
-else
+# mokutil --test-key returns 0 when the certificate is absent, and 1 when
+# it is already enrolled or pending enrollment.
+if ! mokutil --test-key "$UBLUE_MOK_CERT" >/dev/null 2>&1; then
     PENDING_KEYS+=("$UBLUE_MOK_CERT")
+else
+    echo "Universal Blue MOK is already enrolled or pending."
 fi
 
-if mokutil --test-key "$DAVCOS_MOK_CERT" >/dev/null 2>&1; then
-    echo "DavCOS MOK is already enrolled."
-else
+if ! mokutil --test-key "$DAVCOS_MOK_CERT" >/dev/null 2>&1; then
     PENDING_KEYS+=("$DAVCOS_MOK_CERT")
+else
+    echo "DavCOS MOK is already enrolled or pending."
 fi
 
 if [[ "${#PENDING_KEYS[@]}" -eq 0 ]]; then
-    echo "Both Secure Boot certificates are already enrolled."
+    echo "Both Secure Boot certificates are already enrolled or pending."
     exit 0
 fi
 
