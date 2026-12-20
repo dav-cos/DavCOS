@@ -74,7 +74,7 @@ See [SPICE clipboard integration](docs/DAVCOS-IMPLEMENTATION.md#spice-clipboard-
 
 ## Secure Boot
 
-Enroll both the Universal Blue and DavCOS MOK certificates on an installed UEFI system with `ujust enroll-secure-boot-keys`. DavCOS installs this recipe into the Universal Blue `ujust` menu and provides its helper directly in the image; no repository checkout is required. The command checks existing enrollments, validates the DavCOS public certificate, and queues any missing certificates together for confirmation in MokManager. See [Secure Boot key enrollment](docs/SECURE-BOOT.md) for requirements and verification.
+Enroll both the Universal Blue and DavCOS MOK certificates on an installed UEFI system with `ujust enroll-secure-boot-keys`. DavCOS installs this recipe into the Universal Blue `ujust` menu and provides its helper directly in the image; no repository checkout is required. The command checks both certificates already installed in the image and queues only certificates that are absent for confirmation in MokManager. See [Secure Boot key enrollment](docs/SECURE-BOOT.md) for requirements and verification.
 
 ## Documentation
 
