@@ -23,15 +23,16 @@ This recipe is installed in the Universal Blue custom recipe directory and is av
 /usr/libexec/davcos/enroll-secure-boot-keys
 ```
 
-The helper uses:
+The helper uses the certificates already installed in the image:
 
 - `/etc/pki/akmods/certs/akmods-ublue.der` for the Universal Blue certificate;
-- `/usr/share/davcos/secureboot/MOK.der` for the DavCOS certificate when present;
-- otherwise, the public DavCOS certificate from the `dav-cos/davcos-trust` repository.
+- `/usr/share/davcos/secureboot/MOK.der` for the DavCOS certificate.
 
-The downloaded or installed DavCOS certificate is checked against its pinned SHA-256 digest before it is passed to `mokutil`. The helper never accesses or requires the private signing key.
+Both files must exist and be non-empty. The helper does not download certificates and does not require network access, `curl`, or `sha256sum`. It never accesses or requires either private signing key.
 
-The command checks each certificate independently and skips keys that are already enrolled. It submits all missing certificates in one `mokutil --import` request, allowing MokManager to enroll them together using one temporary password. It also sets the MOK prompt timeout to indefinite, matching the Universal Blue procedure.
+The helper checks each certificate independently with `mokutil --test-key`. With the exit-status behavior used by this helper, status **0** means the certificate is absent and must be queued; status **1** means it is already enrolled or is pending enrollment. Only absent certificates are passed to `mokutil --import`. Because `--test-key` does not distinguish an enrolled certificate from a pending request, the helper reports the combined state as **enrolled or pending** rather than claiming that enrollment is complete.
+
+All missing certificates are submitted in one `mokutil --import` request, allowing MokManager to enroll them together using one temporary password. The helper also sets the MOK prompt timeout to indefinite, matching the Universal Blue procedure.
 
 ## Completing enrollment
 
@@ -51,24 +52,14 @@ sudo mokutil --test-key /etc/pki/akmods/certs/akmods-ublue.der
 sudo mokutil --test-key /usr/share/davcos/secureboot/MOK.der
 ```
 
-If the DavCOS certificate was downloaded only for the enrollment request and is not installed at the path above, retrieve and verify the public certificate before testing it:
-
-```bash
-curl --fail --silent --show-error --location \
-  https://raw.githubusercontent.com/dav-cos/davcos-trust/main/mok/MOK.der \
-  --output /tmp/DavCOS-MOK.der
-echo "0640b7985466f922680680aca26deb9af1c01a25dd3ff8ad242333f8d86a95dd  /tmp/DavCOS-MOK.der" | sha256sum --check
-sudo mokutil --test-key /tmp/DavCOS-MOK.der
-```
-
 ## Requirements and safety
 
 - The system must be booted in UEFI mode with EFI variables available.
-- The Universal Blue certificate must be present at the path used by the current upstream `ujust enroll-secure-boot-key` recipe.
-- `mokutil`, `curl`, `sha256sum`, and `sudo` must be available.
+- Both public certificates must be present at the paths listed above.
+- `mokutil` and `sudo` must be available.
 - The helper does not enable or disable Secure Boot, change firmware keys, reset the MOK database, or remove existing certificates.
 - Do not use `mokutil --reset`: it would remove existing MOK enrollments.
-- MOK enrollment is a firmware-mediated operation. The certificates are not trusted until the operator confirms them in MokManager during reboot.
+- MOK enrollment is a firmware-mediated operation. A certificate queued for enrollment is not trusted until the operator confirms it in MokManager during reboot.
 
 ## Repository development
 
@@ -76,7 +67,7 @@ The repository-level `Justfile` also contains an `enroll-secure-boot-keys` recip
 
 ## Upstream references
 
-Universal Blue's current Just configuration enrolls its certificate from `/etc/pki/akmods/certs/akmods-ublue.der` using `mokutil --timeout -1` and `mokutil --import`. DavCOS keeps that upstream certificate and adds its own certificate to the same import request rather than replacing the Universal Blue procedure.
+Universal Blue's current Just configuration enrolls its certificate from `/etc/pki/akmods/certs/akmods-ublue.der` using `mokutil --timeout -1` and `mokutil --import`. DavCOS retains that upstream certificate and adds its own certificate to the same import request rather than replacing the Universal Blue procedure.
 
 References:
 
