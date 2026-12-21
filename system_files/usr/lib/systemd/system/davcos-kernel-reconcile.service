@@ -7,7 +7,7 @@ ConditionPathExists=/usr/share/davcos/kernel-prototype.txt
 
 [Service]
 Type=oneshot
-ExecStart=/usr/libexec/davcos/reconcile-kernel-entries
+ExecStart=/usr/bin/bash /usr/libexec/davcos/reconcile-kernel-entries
 TimeoutStartSec=180
 PrivateMounts=yes
 NoNewPrivileges=yes
