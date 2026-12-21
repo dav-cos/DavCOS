@@ -41,6 +41,7 @@ jobs:
         run: |
           bash -n build_files/build-kernel-prototype.sh
           bash -n system_files/usr/libexec/davcos/reconcile-kernel-entries
+          systemd-analyze verify system_files/usr/lib/systemd/system/davcos-kernel-reconcile.service
 
       - name: Prepare and validate Secure Boot signing material
         shell: bash
