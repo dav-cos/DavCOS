@@ -55,9 +55,8 @@ mokutil --timeout -1
 
 echo "The following certificate(s) will be queued for enrollment:"
 printf '  - %s\n' "${PENDING_KEYS[@]}"
-echo "Set a temporary MOK password when prompted. The same password authorizes all keys in this request."
 
-echo "$ENROLLMENT_PASSWORD\n$ENROLLMENT_PASSWORD" | mokutil --import "${PENDING_KEYS[@]}"
+echo -e "$ENROLLMENT_PASSWORD\n$ENROLLMENT_PASSWORD" | mokutil --import "${PENDING_KEYS[@]}"
 
 echo
 echo "Pending MOK enrollment request(s):"
