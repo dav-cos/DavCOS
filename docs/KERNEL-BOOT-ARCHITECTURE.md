@@ -9,7 +9,7 @@ DavCOS intends to use the standard CachyOS kernel as its default kernel on both 
 
 Both CPUs support x86-64-v3. The selected CachyOS package is the standard `kernel-cachyos` build, not the LTS or server flavor. The tested kernel package is built for the current Fedora 45 base.
 
-**Status:** the kernel and NVIDIA module build/signing path has passed isolated CI validation. A separate bootable CachyOS prototype image is being added for VM validation. No production Containerfile has been migrated, and no alternate-kernel GRUB entry has been implemented.
+**Status:** the isolated CachyOS kernel build and boot have been validated in a UEFI VM. The prototype now includes a boot-time BLS reconciler that creates a Bazzite fallback entry for the active deployment and assigns versioned DavCOS titles. Automatic update/rollback lifecycle behavior and private `/boot` mount isolation still require VM validation. No production Containerfile has been migrated.
 
 ## Current repository implementation
 
@@ -20,7 +20,7 @@ The production image definitions remain deliberately unchanged:
 - `build_files/get-akmods-image.sh` resolves the AKMODS image from the kernel installed in the Bazzite DX base.
 - The production build workflow checks the MOK signing-key pair and Cosign signing-key pair, but does not yet install or sign the CachyOS kernel or build RPM Fusion NVIDIA modules.
 
-The earlier isolated test-only Containerfiles, scripts, and workflows were removed after their successful validation runs. A new bootable prototype is defined by `Containerfile.kernel-prototype`, `build_files/build-kernel-prototype.sh`, and `.github/workflows/build-kernel-prototype.yml`. It builds only from `dev` and publishes to the separate `davcos-kernel-prototype` image name. Its purpose and limits are documented in [DAVCOS-IMPLEMENTATION.md](DAVCOS-IMPLEMENTATION.md).
+The earlier isolated test-only Containerfiles, scripts, and workflows were removed after their successful validation runs. A new bootable prototype is defined by `Containerfile.kernel-prototype`, `build_files/build-kernel-prototype.sh`, `.github/workflows/build-kernel-prototype.yml`, `system_files/usr/libexec/davcos/reconcile-kernel-entries`, and `system_files/usr/lib/systemd/system/davcos-kernel-reconcile.service`. It builds only from `dev` and publishes to the separate `davcos-kernel-prototype` image name. The reconciler is enabled only in this prototype. Its purpose and limits are documented in [DAVCOS-IMPLEMENTATION.md](DAVCOS-IMPLEMENTATION.md).
 
 ## Validated image-side kernel layout
 
@@ -33,7 +33,7 @@ The isolated test established the following constraints:
 5. For the NVIDIA variant, build the Open modules against the exact development tree for each kernel and sign all four required modules with the same DavCOS MOK trust anchor.
 6. Verify the image with `bootc container lint`.
 
-The rename to `vmlinuz.alternate` is only an image-layout convention. It does not create a boot entry and must not be advertised as a working recovery mechanism until the bootloader integration is implemented and boot-tested.
+The rename to `vmlinuz.alternate` is an image-layout convention. The prototype's boot-time reconciler now turns that artifact into a selectable BLS entry after the deployment has successfully booted. The image build itself does not write deployment-specific boot entries.
 
 ## bootc, GRUB, and bootupd responsibilities
 
@@ -51,17 +51,19 @@ References:
 - [bootupd project scope](https://github.com/coreos/bootupd)
 - [Bazzite rollback documentation](https://docs.bazzite.gg/Installing_and_Managing_Software/Updates_Rollbacks_and_Rebasing/rolling_back_system_updates/)
 
-The exact GRUB configuration, BLS entry format, mount paths, and lifecycle hooks must be inspected on a freshly installed DavCOS deployment before implementation. Do not hard-code paths or assume that a generic `grub2-mkconfig` invocation is safe on the bootc-managed system.
+The installed BLS format and mount paths have been inspected in the prototype VM. Runtime code must still validate them before writing and must not assume that a generic `grub2-mkconfig` invocation is safe on the bootc-managed system.
 
 ## Installed-system lifecycle inspection
 
-A read-only inspection was completed on an installed UEFI DavCOS development system on 2026-12-17. The observed system reports the following:
+A read-only inspection was completed on an installed UEFI DavCOS development system on 2026-12-21. The observed system reports the following:
 
 - bootc 1.17.1, bootupd 0.3.2, GRUB 2.12, and shim 16.1.
 - bootupctl status reports the EFI component installed and up to date.
 - GRUB loads BLS entries through blscfg. The observed entries are under /boot/loader.0/entries/ and reference kernel/initramfs files under /boot/ostree/.
 - /boot is an ext4 filesystem mounted read-only during normal operation; the EFI System Partition is mounted read-write at /boot/efi.
-- The inspected deployment had one Bazzite kernel release in its OSTree boot directory. The two observed BLS entries represented different OSTree deployment indices, not two different kernel releases.
+- The prototype boots CachyOS `7.4.0-1.cachyos1.fc45.x86_64`; its Bazzite alternate is `7.3.9-ogc1.1.fc45.x86_64` under `/usr/lib/modules`.
+- The two original BLS entries represented the current and rollback OSTree deployments, and both pointed to CachyOS kernels. Their `ostree=` arguments identify different deployments and must be preserved exactly.
+- The Bazzite alternate kernel and its dracut initramfs are not owned by an RPM after the build script renames the kernel to `vmlinuz.alternate`.
 - ostree-remount.service is enabled and active.
 - bootloader-update.service is enabled. Its effective commands include bootupctl update and bootupctl migrate-static-grub-config, the latter supplied by an existing vendor drop-in. DavCOS must preserve this service and its ordering.
 
@@ -87,22 +89,24 @@ ExecStopPost is not sufficient by itself. A separate boot-time reconciliation pa
 
 ### Revised lifecycle design
 
-The current design direction is:
+The prototype implements the first runtime reconciliation stage:
 
-- Keep OSTree-generated deployment entries authoritative and untouched.
-- Add separate DavCOS-owned BLS entries for alternate kernels, with each entry retaining the exact OSTree deployment argument and kernel command line of its parent deployment.
-- Use an additive post-finalization hook as a candidate to reconcile entries after staged deployment finalization.
-- Evaluate a boot-time reconciliation service for initial install and rollback recovery.
-- Leave bootloader-update.service, bootupd, shim, and the main GRUB configuration under their existing owners.
+- OSTree remains responsible for creating, retaining, and removing deployment entries. DavCOS changes only the `title` field of the active deployment's original entry; its `options`, `linux`, `initrd`, and other metadata are preserved.
+- DavCOS creates a separate BLS entry for the alternate Bazzite kernel. Its `options` line is copied from the active deployment's original entry, preserving the exact `ostree=` argument and complete kernel command line.
+- The new entry is named `davcos-<deployment-checksum>-bazzite.conf`; it is not keyed to the unstable `ostree-1` or `ostree-2` numbering.
+- The reconciler discovers `/boot/loader/entries` by resolving `/boot/loader`, validates the active deployment against `/proc/cmdline`, and derives the artifact directory from the matching OSTree entry.
+- The service runs at boot and is enabled only in the kernel prototype. It creates the fallback for the deployment that has actually booted, including after a rollback.
+- The service uses `PrivateMounts=yes`; the script temporarily remounts `/boot` read-write in that private mount namespace and restores its original read-only state before exiting.
+- Leave `bootloader-update.service`, bootupd, shim, and the main GRUB configuration under their existing owners. No `grub2-mkconfig` invocation is used.
 - Do not delete stale entries or kernel artifacts until deployment retention, rollback, and garbage-collection behavior has been demonstrated.
 
-The observed BLS directory is specific to the inspected installation. Runtime code must discover and validate the active BLS directory and referenced files rather than hard-code /boot/loader.0/entries.
+The service is deliberately boot-time rather than a shutdown-time `ExecStopPost` hook. A new deployment receives its alternate entry on its first successful boot; its previous deployment remains available through the existing OSTree rollback entry if that first boot fails. The `ExecStopPost` approach remains unimplemented because access to the staged deployment's kernel artifacts and the shutdown-time mount context have not been validated.
 
 Systemd reference: https://www.freedesktop.org/software/systemd/man/latest/systemd.service.html.
 
 ## Bootable prototype validation
 
-The prototype image is intended to answer the next unresolved question: does the installed bootc deployment actually boot with the DavCOS-MOK-signed CachyOS kernel?
+The prototype has demonstrated that the installed bootc deployment can boot the DavCOS-MOK-signed CachyOS kernel. The next validation target is the automatic alternate-kernel BLS reconciliation and its deployment lifecycle.
 
 The prototype build:
 - installs the standard `kernel-cachyos` and matching `kernel-cachyos-devel-matched` packages on the Bazzite DX base;
@@ -113,9 +117,9 @@ The prototype build:
 
 The workflow publishes the test image to `ghcr.io/dav-cos/davcos-kernel-prototype`, with an immutable full-commit tag and a moving `dev` alias. It does not touch the production `davcos` or `davcos-nvidia` packages or tags.
 
-**Not included:** an alternate Bazzite BLS entry, automatic entry reconciliation, NVIDIA modules, or any change to the production Containerfiles. The first VM boot test validates CachyOS as the canonical kernel. Until a BLS fallback is implemented and tested, the retained Bazzite kernel file is not selectable; use the previous bootc deployment as the recovery option.
+**Included in the prototype:** a boot-time BLS reconciler for the active deployment. It creates the Bazzite fallback entry, copies the alternate kernel and initramfs into that deployment's `/boot/ostree` directory, and changes only the original entry's `title` to `DavCOS (CachyOS <release>)`. The alternate title is `DavCOS (Bazzite <release>)`. **Not included:** shutdown-time staged-deployment hooks, stale-entry cleanup, NVIDIA modules, or any change to production Containerfiles. The fallback for a newly deployed image is created after its first successful boot; until then, the existing OSTree rollback entry remains the recovery path.
 
-For the first test, use a disposable UEFI VM with Secure Boot enabled and the DavCOS MOK already enrolled. Take a VM snapshot, switch to the immutable prototype image reference reported in the Actions summary, reboot, then verify `uname -r`, `bootc status`, the installed CachyOS package, and both kernel artifact paths under `/usr/lib/modules`. Do not test this image on the production installation.
+For VM validation, use a disposable UEFI VM with Secure Boot enabled and the DavCOS MOK already enrolled. Take a snapshot, install the immutable prototype image reference reported in the Actions summary, and boot it. Verify the generated BLS entries and titles, select the Bazzite entry, and confirm `uname -r` and `bootc status`. Also confirm `/boot` remains read-only in the host mount namespace after the service completes. Then test a deployment update and rollback before considering stale-entry cleanup. Do not test this image on the production installation.
 
 ## RakuOS reference and what DavCOS should reuse
 
@@ -184,9 +188,9 @@ Do not implement automatic cleanup until the retention and rollback behavior has
 
 ## Implementation sequence
 
-1. **Inspect an installed Bazzite/DavCOS system.** Record the actual EFI System Partition and `/boot` mount layout, bootupd state, GRUB version/configuration, BLS entries, OSTree/bootc deployment identifiers, kernel arguments, and how the previous deployment entry is represented.
-2. **Inspect lifecycle hooks.** Determine when bootc creates, stages, activates, rolls back, and removes deployments. Identify a reliable systemd or bootc-supported integration point without modifying bootloader state during an image build.
-3. **Build a minimal boot-entry prototype.** In a disposable UEFI VM with Secure Boot enabled, add one alternate-kernel entry for the current deployment. Do not yet add automatic cleanup or change the default kernel.
+1. **Inspect an installed Bazzite/DavCOS system.** Completed for the UEFI prototype VM; actual EFI, `/boot`, GRUB, BLS, OSTree, and kernel artifact layout has been recorded.
+2. **Validate a manual alternate-kernel entry.** Completed in the disposable VM; the Bazzite kernel successfully booted the same OSTree deployment as CachyOS.
+3. **Implement boot-time reconciliation.** Added to the prototype image. It discovers the active deployment and BLS directory, generates the alternate entry, and assigns versioned titles. Automated runtime validation is pending.
 4. **Validate Secure Boot.** Confirm shim/GRUB accepts the DavCOS-signed alternate kernel and that the kernel loads the expected initramfs.
 5. **Validate deployment operations.** Test update, reboot, rollback, deployment pinning/removal, and bootloader updates. Confirm both kernel choices remain correct for every retained deployment.
 6. **Implement `davcos-kernel`.** Package the validated entry-generation, selection, and reconciliation logic with explicit failure handling and diagnostics.
@@ -205,4 +209,4 @@ Do not implement automatic cleanup until the retention and rollback behavior has
 
 ## Current next action
 
-The next concrete task is a read-only inspection of the boot state on an installed Bazzite-derived system and a disposable VM. Capture the EFI/boot mount layout, `bootupctl status`, GRUB/BLS files, `ostree admin status` or the corresponding bootc deployment status, and the active kernel command line. Use that evidence to choose the entry-generation mechanism before writing the runtime component.
+Build the updated prototype from `dev`, install it in the disposable UEFI/Secure Boot VM, and validate the automatic reconciliation service. Confirm both versioned menu entries, boot the Bazzite fallback, and verify that `/boot` is read-only again in the host namespace. Then test update, rollback, and deployment pruning. Do not implement stale-entry cleanup or integrate the component into production until those tests pass.
