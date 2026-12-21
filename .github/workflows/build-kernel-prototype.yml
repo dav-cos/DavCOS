@@ -122,7 +122,7 @@ jobs:
             echo "- Immutable test image: \`${IMAGE}:${GITHUB_SHA}\`"
             echo "- Moving development alias: \`${IMAGE}:dev\`"
             echo
-            echo "This is a VM-only prototype. It is not a production DavCOS image and does not include alternate-kernel BLS entries or NVIDIA modules."
+            echo "This is a VM-only prototype, not a production DavCOS image. Its boot-time service generates a Bazzite alternate-kernel BLS entry for each retained OSTree deployment represented by an original BLS entry. NVIDIA modules are not included."
           } >> "${GITHUB_STEP_SUMMARY}"
 
       - name: Remove temporary signing material
