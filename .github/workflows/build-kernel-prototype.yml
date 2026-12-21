@@ -38,7 +38,9 @@ jobs:
         uses: ublue-os/remove-unwanted-software@695eb75bc387dbcd9685a8e72d23439d8686cba6
 
       - name: Validate build script syntax
-        run: bash -n build_files/build-kernel-prototype.sh
+        run: |
+          bash -n build_files/build-kernel-prototype.sh
+          bash -n system_files/usr/libexec/davcos/reconcile-kernel-entries
 
       - name: Prepare and validate Secure Boot signing material
         shell: bash
