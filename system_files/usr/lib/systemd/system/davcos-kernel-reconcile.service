@@ -1,7 +1,7 @@
 [Unit]
 Description=Reconcile DavCOS kernel boot entries
 Documentation=https://github.com/dav-cos/DavCOS/blob/dev/docs/KERNEL-BOOT-ARCHITECTURE.md
-After=local-fs.target
+After=local-fs.target ostree-remount.service
 RequiresMountsFor=/boot
 ConditionPathExists=/usr/share/davcos/kernel-prototype.txt
 
