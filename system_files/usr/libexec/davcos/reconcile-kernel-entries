@@ -11,119 +11,148 @@ fail() {
     exit 1
 }
 
-if [[ ! -r /proc/cmdline ]]; then
-    fail "cannot read the active kernel command line"
-fi
-
-active_ostree=""
-read -r -a cmdline_args </proc/cmdline
-for arg in "${cmdline_args[@]}"; do
-    case "$arg" in
-        ostree=*)
-            [[ -z "$active_ostree" ]] || fail "multiple ostree= arguments found"
-            active_ostree="${arg#ostree=}"
-            ;;
-    esac
-done
-
-if [[ -z "$active_ostree" ]]; then
-    log "no OSTree kernel argument; nothing to reconcile"
-    exit 0
-fi
-
-if [[ ! "$active_ostree" =~ ^/ostree/boot\.[0-9]+/[^/]+/([[:xdigit:]]+)/[0-9]+$ ]]; then
-    fail "unrecognized OSTree deployment argument: $active_ostree"
-fi
-deployment_checksum="${BASH_REMATCH[1]}"
-
 loader_root="$(readlink -e /boot/loader)" || fail "/boot/loader is missing or unresolved"
 bls_dir="${loader_root}/entries"
 [[ -d "$bls_dir" ]] || fail "BLS entries directory not found: $bls_dir"
-[[ -d /usr/lib/modules ]] || fail "/usr/lib/modules is missing"
+[[ -d /sysroot/ostree ]] || fail "OSTree metadata is unavailable under /sysroot"
 
-matching_entries=()
+entries=()
+entry_options_lines=()
+entry_boot_checksums=()
+entry_deployment_checksums=()
+entry_alternate_kernel_sources=()
+entry_alternate_initramfs_sources=()
+entry_alternate_kernel_targets=()
+entry_alternate_initramfs_targets=()
+entry_default_titles=()
+entry_alternate_titles=()
+entry_alternate_releases=()
+entry_alternate_bls_files=()
+declare -A seen_boot_checksums=()
+
 for entry in "$bls_dir"/*.conf; do
     [[ -f "$entry" ]] || continue
     case "$(basename "$entry")" in
         davcos-*) continue ;;
     esac
 
-    entry_options="$(awk '$1 == "options" {
+    mapfile -t option_lines < <(awk '$1 == "options" {
         sub(/^[[:space:]]*options[[:space:]]+/, "")
         print
-        exit
-    }' "$entry")"
-    [[ -n "$entry_options" ]] || continue
+    }' "$entry")
+    [[ "${#option_lines[@]}" -eq 1 ]] || continue
+    entry_options="${option_lines[0]}"
 
-    entry_ostree=""
+    ostree_args=()
     read -r -a option_args <<< "$entry_options"
     for option in "${option_args[@]}"; do
         case "$option" in
-            ostree=*) entry_ostree="${option#ostree=}" ;;
+            ostree=*) ostree_args+=("${option#ostree=}") ;;
         esac
     done
+    [[ "${#ostree_args[@]}" -gt 0 ]] || continue
+    [[ "${#ostree_args[@]}" -eq 1 ]] || fail "multiple ostree= arguments found in $entry"
 
-    if [[ "$entry_ostree" == "$active_ostree" ]]; then
-        matching_entries+=("$entry")
+    ostree_arg="${ostree_args[0]}"
+    if [[ ! "$ostree_arg" =~ ^/ostree/boot\.([0-9]+)/([^/]+)/([[:xdigit:]]+)/([0-9]+)$ ]]; then
+        fail "unrecognized OSTree argument in $entry: $ostree_arg"
     fi
+    boot_index="${BASH_REMATCH[1]}"
+    stateroot="${BASH_REMATCH[2]}"
+    boot_checksum="${BASH_REMATCH[3]}"
+    serial="${BASH_REMATCH[4]}"
+    [[ "${#boot_checksum}" -eq 64 ]] || fail "invalid OSTree boot checksum in $entry"
+    [[ -z "${seen_boot_checksums[$boot_checksum]:-}" ]] || \
+        fail "multiple original BLS entries refer to the same OSTree boot checksum: $boot_checksum"
+    seen_boot_checksums[$boot_checksum]=1
+
+    boot_reference="/sysroot/ostree/boot.${boot_index}/${stateroot}/${boot_checksum}/${serial}"
+    if [[ ! -L "$boot_reference" ]]; then
+        log "skipping stale BLS entry without an OSTree deployment link: $(basename "$entry")"
+        continue
+    fi
+    deployment_root="$(readlink -e "$boot_reference")" || fail "broken OSTree deployment link: $boot_reference"
+    expected_deploy_prefix="/sysroot/ostree/deploy/${stateroot}/deploy/"
+    [[ "$deployment_root" == "$expected_deploy_prefix"* ]] || \
+        fail "OSTree link resolves outside the expected deployment directory: $deployment_root"
+    deployment_name="${deployment_root##*/}"
+    if [[ ! "$deployment_name" =~ ^([[:xdigit:]]+)\.([0-9]+)$ ]]; then
+        fail "unrecognized OSTree deployment directory: $deployment_name"
+    fi
+    deployment_checksum="${BASH_REMATCH[1]}"
+    deployment_serial="${BASH_REMATCH[2]}"
+    [[ "$deployment_serial" == "$serial" ]] || \
+        fail "OSTree deployment serial mismatch for $entry"
+    [[ "${#deployment_checksum}" -eq 64 ]] || \
+        fail "invalid deployment checksum in $deployment_name"
+
+    mapfile -t linux_paths < <(awk '$1 == "linux" || $1 == "linuxefi" { print $2 }' "$entry")
+    mapfile -t initrd_paths < <(awk '$1 == "initrd" { print $2 }' "$entry")
+    [[ "${#linux_paths[@]}" -eq 1 ]] || fail "expected exactly one linux directive in $entry"
+    [[ "${#initrd_paths[@]}" -eq 1 ]] || fail "expected exactly one initrd directive in $entry"
+
+    default_kernel_path="${linux_paths[0]}"
+    default_initrd_path="${initrd_paths[0]}"
+    case "$default_kernel_path" in
+        /boot/ostree/*) ;;
+        *) fail "unexpected canonical kernel path in $entry: $default_kernel_path" ;;
+    esac
+    case "$default_initrd_path" in
+        /boot/ostree/*) ;;
+        *) fail "unexpected canonical initramfs path in $entry: $default_initrd_path" ;;
+    esac
+    boot_artifact_dir="$(dirname "$default_kernel_path")"
+    [[ "$(dirname "$default_initrd_path")" == "$boot_artifact_dir" ]] || \
+        fail "kernel and initramfs are not stored in the same deployment directory in $entry"
+    [[ -s "$default_kernel_path" ]] || fail "canonical kernel artifact is missing: $default_kernel_path"
+    [[ -s "$default_initrd_path" ]] || fail "canonical initramfs artifact is missing: $default_initrd_path"
+
+    default_kernel_file="$(basename "$default_kernel_path")"
+    [[ "$default_kernel_file" == vmlinuz-* ]] || \
+        fail "unrecognized canonical kernel filename in $entry: $default_kernel_file"
+    default_release="${default_kernel_file#vmlinuz-}"
+    default_module_dir="$deployment_root/usr/lib/modules/$default_release"
+    [[ -s "$default_module_dir/vmlinuz" ]] || \
+        fail "canonical kernel is missing from deployment $deployment_name: $default_module_dir/vmlinuz"
+    [[ -s "$default_module_dir/initramfs.img" ]] || \
+        fail "canonical initramfs is missing from deployment $deployment_name: $default_module_dir/initramfs.img"
+
+    alternate_kernel_images=("$deployment_root"/usr/lib/modules/*/vmlinuz.alternate)
+    [[ "${#alternate_kernel_images[@]}" -eq 1 ]] || \
+        fail "expected exactly one alternate kernel in deployment $deployment_name; found ${#alternate_kernel_images[@]}"
+    alternate_kernel_source="${alternate_kernel_images[0]}"
+    alternate_module_dir="$(dirname "$alternate_kernel_source")"
+    alternate_release="${alternate_module_dir##*/}"
+    alternate_initramfs_source="$alternate_module_dir/initramfs.img"
+    [[ -s "$alternate_kernel_source" ]] || fail "alternate kernel image is empty: $alternate_kernel_source"
+    [[ -s "$alternate_initramfs_source" ]] || fail "alternate initramfs is missing: $alternate_initramfs_source"
+    [[ "$alternate_release" != "$default_release" ]] || \
+        fail "default and alternate kernel releases unexpectedly match in $deployment_name"
+
+    default_family="Bazzite"
+    if [[ "$default_release" == *cachyos* ]]; then
+        default_family="CachyOS"
+    fi
+
+    alternate_kernel_target="$boot_artifact_dir/vmlinuz-$alternate_release"
+    alternate_initramfs_target="$boot_artifact_dir/initramfs-$alternate_release.img"
+    alternate_bls="$bls_dir/davcos-$boot_checksum-bazzite.conf"
+
+    entries+=("$entry")
+    entry_options_lines+=("$entry_options")
+    entry_boot_checksums+=("$boot_checksum")
+    entry_deployment_checksums+=("$deployment_checksum")
+    entry_alternate_kernel_sources+=("$alternate_kernel_source")
+    entry_alternate_initramfs_sources+=("$alternate_initramfs_source")
+    entry_alternate_kernel_targets+=("$alternate_kernel_target")
+    entry_alternate_initramfs_targets+=("$alternate_initramfs_target")
+    entry_default_titles+=("DavCOS ($default_family $default_release)")
+    entry_alternate_titles+=("DavCOS (Bazzite $alternate_release)")
+    entry_alternate_releases+=("$alternate_release")
+    entry_alternate_bls_files+=("$alternate_bls")
 done
 
-[[ "${#matching_entries[@]}" -eq 1 ]] || fail "expected exactly one OSTree BLS entry for the active deployment; found ${#matching_entries[@]}"
-parent_entry="${matching_entries[0]}"
-
-entry_options="$(awk '$1 == "options" {
-    sub(/^[[:space:]]*options[[:space:]]+/, "")
-    print
-    exit
-}' "$parent_entry")"
-mapfile -t linux_paths < <(awk '$1 == "linux" || $1 == "linuxefi" { print $2 }' "$parent_entry")
-mapfile -t initrd_paths < <(awk '$1 == "initrd" { print $2 }' "$parent_entry")
-
-[[ "${#linux_paths[@]}" -eq 1 ]] || fail "expected exactly one linux directive in $parent_entry"
-[[ "${#initrd_paths[@]}" -eq 1 ]] || fail "expected exactly one initrd directive in $parent_entry"
-
-default_kernel_path="${linux_paths[0]}"
-default_initrd_path="${initrd_paths[0]}"
-case "$default_kernel_path" in
-    /boot/ostree/*) ;;
-    *) fail "unexpected canonical kernel path: $default_kernel_path" ;;
-esac
-case "$default_initrd_path" in
-    /boot/ostree/*) ;;
-    *) fail "unexpected canonical initramfs path: $default_initrd_path" ;;
-esac
-
-boot_artifact_dir="$(dirname "$default_kernel_path")"
-[[ "$(dirname "$default_initrd_path")" == "$boot_artifact_dir" ]] || fail "kernel and initramfs are not stored in the same deployment directory"
-[[ -s "$default_kernel_path" ]] || fail "canonical kernel artifact is missing: $default_kernel_path"
-[[ -s "$default_initrd_path" ]] || fail "canonical initramfs is missing: $default_initrd_path"
-
-default_kernel_file="$(basename "$default_kernel_path")"
-[[ "$default_kernel_file" == vmlinuz-* ]] || fail "unrecognized canonical kernel filename: $default_kernel_file"
-default_release="${default_kernel_file#vmlinuz-}"
-default_module_dir="/usr/lib/modules/$default_release"
-[[ -s "$default_module_dir/vmlinuz" ]] || fail "canonical kernel is not present in the active module tree: $default_module_dir/vmlinuz"
-
-alternate_kernel_images=(/usr/lib/modules/*/vmlinuz.alternate)
-[[ "${#alternate_kernel_images[@]}" -eq 1 ]] || fail "expected exactly one alternate kernel image; found ${#alternate_kernel_images[@]}"
-alternate_kernel_source="${alternate_kernel_images[0]}"
-alternate_module_dir="$(dirname "$alternate_kernel_source")"
-alternate_release="$(basename "$alternate_module_dir")"
-alternate_initramfs_source="$alternate_module_dir/initramfs.img"
-[[ -s "$alternate_kernel_source" ]] || fail "alternate kernel image is empty"
-[[ -s "$alternate_initramfs_source" ]] || fail "alternate initramfs is missing"
-[[ "$alternate_release" != "$default_release" ]] || fail "default and alternate kernel releases unexpectedly match"
-
-default_family="Bazzite"
-if [[ "$default_release" == *cachyos* ]]; then
-    default_family="CachyOS"
-fi
-
-boot_kernel_target="$boot_artifact_dir/vmlinuz-$alternate_release"
-boot_initramfs_target="$boot_artifact_dir/initramfs-$alternate_release.img"
-alternate_bls="$bls_dir/davcos-$deployment_checksum-bazzite.conf"
-default_title="DavCOS ($default_family $default_release)"
-alternate_title="DavCOS (Bazzite $alternate_release)"
+[[ "${#entries[@]}" -gt 0 ]] || fail "no retained OSTree BLS deployments were found"
 
 if ! mountpoint -q /boot; then
     fail "/boot is not a separate mount point; refusing to change its mount state"
@@ -166,45 +195,82 @@ copy_if_different() {
     mv -f "$temporary" "$target"
 }
 
-copy_if_different "$alternate_kernel_source" "$boot_kernel_target" 0644
-copy_if_different "$alternate_initramfs_source" "$boot_initramfs_target" 0600
+required_bytes=0
+for index in "${!entries[@]}"; do
+    kernel_source="${entry_alternate_kernel_sources[$index]}"
+    initramfs_source="${entry_alternate_initramfs_sources[$index]}"
+    kernel_target="${entry_alternate_kernel_targets[$index]}"
+    initramfs_target="${entry_alternate_initramfs_targets[$index]}"
 
-temporary_bls="$(mktemp "$bls_dir/.davcos-entry.XXXXXX")"
-cat > "$temporary_bls" <<BLS
-title $alternate_title
-version $alternate_release
-options $entry_options
-linux $boot_kernel_target
-initrd $boot_initramfs_target
+    if [[ ! -s "$kernel_target" ]] || ! cmp -s "$kernel_source" "$kernel_target"; then
+        required_bytes=$((required_bytes + $(stat -c '%s' "$kernel_source")))
+    fi
+    if [[ ! -s "$initramfs_target" ]] || ! cmp -s "$initramfs_source" "$initramfs_target"; then
+        required_bytes=$((required_bytes + $(stat -c '%s' "$initramfs_source")))
+    fi
+done
+
+available_kb="$(df -Pk /boot | awk 'NR == 2 { print $4 }')"
+[[ "$available_kb" =~ ^[0-9]+$ ]] || fail "cannot determine available space on /boot"
+available_bytes=$((available_kb * 1024))
+space_reserve=$((32 * 1024 * 1024))
+((available_bytes >= required_bytes + space_reserve)) || \
+    fail "insufficient free space on /boot: need $((required_bytes + space_reserve)) bytes including reserve, have $available_bytes"
+
+# Copy every kernel pair before changing any BLS entry. A failed copy can leave
+# an unused artifact, but never a BLS entry that points to a partial file.
+for index in "${!entries[@]}"; do
+    copy_if_different "${entry_alternate_kernel_sources[$index]}" "${entry_alternate_kernel_targets[$index]}" 0644
+    copy_if_different "${entry_alternate_initramfs_sources[$index]}" "${entry_alternate_initramfs_targets[$index]}" 0600
+done
+
+# Only after all artifact copies have completed do we publish/update BLS files.
+for index in "${!entries[@]}"; do
+    alternate_bls="${entry_alternate_bls_files[$index]}"
+    temporary_bls="$(mktemp "$bls_dir/.davcos-entry.XXXXXX")"
+    cat > "$temporary_bls" <<BLS
+title ${entry_alternate_titles[$index]}
+version ${entry_alternate_releases[$index]}
+options ${entry_options_lines[$index]}
+linux ${entry_alternate_kernel_targets[$index]}
+initrd ${entry_alternate_initramfs_targets[$index]}
 BLS
-chmod 0644 "$temporary_bls"
-mv -f "$temporary_bls" "$alternate_bls"
+    chmod 0644 "$temporary_bls"
+    mv -f "$temporary_bls" "$alternate_bls"
 
-temporary_parent="$(mktemp "$bls_dir/.davcos-title.XXXXXX")"
-if ! awk -v title="$default_title" '
-    BEGIN { replaced = 0 }
-    /^title[[:space:]]/ && !replaced {
-        print "title " title
-        replaced = 1
-        next
-    }
-    { print }
-    END { if (!replaced) exit 3 }
-' "$parent_entry" > "$temporary_parent"; then
-    rm -f "$temporary_parent"
-    fail "could not normalize the title in $parent_entry"
-fi
-chmod --reference="$parent_entry" "$temporary_parent"
-chown --reference="$parent_entry" "$temporary_parent"
-mv -f "$temporary_parent" "$parent_entry"
+    parent_entry="${entries[$index]}"
+    temporary_parent="$(mktemp "$bls_dir/.davcos-title.XXXXXX")"
+    if ! awk -v title="${entry_default_titles[$index]}" '
+        BEGIN { replaced = 0 }
+        /^title[[:space:]]/ && !replaced {
+            print "title " title
+            replaced = 1
+            next
+        }
+        { print }
+        END { if (!replaced) exit 3 }
+    ' "$parent_entry" > "$temporary_parent"; then
+        rm -f "$temporary_parent"
+        fail "could not normalize the title in $parent_entry"
+    fi
+    chmod --reference="$parent_entry" "$temporary_parent"
+    chown --reference="$parent_entry" "$temporary_parent"
+    mv -f "$temporary_parent" "$parent_entry"
+
+    log "reconciled OSTree deployment ${entry_deployment_checksums[$index]} (boot checksum ${entry_boot_checksums[$index]})"
+    log "default entry: ${entry_default_titles[$index]}"
+    log "alternate entry: ${entry_alternate_titles[$index}}"
+done
 
 if command -v restorecon >/dev/null 2>&1; then
-    restorecon -F "$boot_kernel_target" "$boot_initramfs_target" "$alternate_bls" "$parent_entry" || \
-        fail "SELinux relabeling failed for generated boot files"
+    relabel_paths=()
+    for index in "${!entries[@]}"; do
+        relabel_paths+=("${entry_alternate_kernel_targets[$index]}" "${entry_alternate_initramfs_targets[$index]}" "${entry_alternate_bls_files[$index]}" "${entries[$index]}")
+    done
+    restorecon -F "${relabel_paths[@]}" || fail "SELinux relabeling failed for generated boot files"
 fi
 
 sync
-log "reconciled deployment $deployment_checksum"
-log "default entry: $default_title"
-log "alternate entry: $alternate_title"
+log "reconciled ${#entries[@]} retained OSTree deployment(s)"
+log "generated or updated ${#entries[@]} Bazzite fallback BLS entr(y/ies)"
 log "BLS directory: $bls_dir"
