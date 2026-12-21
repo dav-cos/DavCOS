@@ -58,3 +58,34 @@ This includes:
 The Containerfile checks that these files and packages are present in the final image. This prevents a future kernel-only prototype build from silently dropping the common DavCOS desktop integration.
 
 The SPICE clipboard bridge still requires a SPICE display and the `com.redhat.spice.0` virtio-serial channel in the VM. Its guest-to-host path is specifically the Wayland clipboard to the X11 selection consumed by `spice-vdagent`; see [implementation notes](DAVCOS-IMPLEMENTATION.md#spice-clipboard-integration).
+
+
+## Automatic BLS reconciliation
+
+The bootable prototype now includes a boot-time service for the retained Bazzite kernel:
+
+- Runtime script: `system_files/usr/libexec/davcos/reconcile-kernel-entries`.
+- Systemd unit: `system_files/usr/lib/systemd/system/davcos-kernel-reconcile.service`.
+- The unit is enabled only by `build_files/build-kernel-prototype.sh`; it is not enabled in either production image.
+- `Containerfile.kernel-prototype` checks that the script, unit, and enablement symlink are present.
+- The workflow runs `bash -n` against both kernel build scripts before building the image.
+
+At boot, the service matches the active `ostree=` command-line argument to one original BLS entry, discovers the BLS directory through `/boot/loader`, copies the alternate kernel and initramfs into the matching deployment boot directory, and writes a DavCOS-owned BLS entry. It preserves the complete original `options` line. The original entry's `title` alone is normalized to `DavCOS (CachyOS <release>)`; the alternate is titled `DavCOS (Bazzite <release>)`.
+
+The service runs with `PrivateMounts=yes`. The script refuses to operate unless `/boot` is a separate mount point, temporarily changes the mount to read-write inside the service namespace, and restores its original read-only state. It does not regenerate GRUB configuration, change the default kernel, install an `ExecStopPost` hook, or delete stale entries.
+
+The reconciler runs after a deployment has booted. Consequently, a newly installed deployment receives its alternate entry after its first successful boot. Rollback boots are reconciled in the same way when the rollback deployment becomes active. This first version intentionally does not create entries for not-yet-booted staged deployments and does not implement stale-entry cleanup.
+
+### VM validation checklist
+
+After installing the updated immutable prototype image in a disposable UEFI/Secure Boot VM:
+
+1. Confirm `systemctl status davcos-kernel-reconcile.service` reports a successful run.
+2. Confirm the original active deployment entry is titled `DavCOS (CachyOS <release>)` and its `options`, `linux`, and `initrd` directives still point to the active deployment.
+3. Confirm a `davcos-<deployment-checksum>-bazzite.conf` entry exists and uses the exact same `options` line.
+4. Confirm the alternate kernel and initramfs exist under the same `/boot/ostree/<deployment>/` directory as the canonical artifacts.
+5. Confirm `findmnt /boot` reports read-only in the host namespace after the service completes.
+6. Select the Bazzite entry in GRUB and confirm `uname -r` reports the Bazzite release while `bootc status` reports the same deployment.
+7. Test a new deployment and rollback. Verify that each deployment gets its own fallback entry after it successfully boots and that previous deployment entries remain usable.
+
+Do not test automatic stale-entry cleanup yet. The service deliberately leaves stale DavCOS entries and artifacts untouched until OSTree retention and pruning behavior has been validated.
