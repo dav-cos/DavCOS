@@ -272,5 +272,5 @@ fi
 
 sync
 log "reconciled ${#entries[@]} retained OSTree deployment(s)"
-log "generated or updated ${#entries[@]} Bazzite fallback BLS entr(y/ies)"
+log "generated or updated Bazzite fallback entries for ${#entries[@]} retained deployment(s)"
 log "BLS directory: $bls_dir"
