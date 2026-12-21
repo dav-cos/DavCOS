@@ -259,7 +259,7 @@ BLS
 
     log "reconciled OSTree deployment ${entry_deployment_checksums[$index]} (boot checksum ${entry_boot_checksums[$index]})"
     log "default entry: ${entry_default_titles[$index]}"
-    log "alternate entry: ${entry_alternate_titles[$index}}"
+    log "alternate entry: ${entry_alternate_titles[$index]}"
 done
 
 if command -v restorecon >/dev/null 2>&1; then
