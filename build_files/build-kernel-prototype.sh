@@ -112,6 +112,21 @@ fi
 dnf5 -y copr disable bieszczaders/kernel-cachyos
 dnf5 clean all
 
+# Enable the deployment-aware BLS reconciler only in the kernel prototype.
+RECONCILE_SCRIPT="/usr/libexec/davcos/reconcile-kernel-entries"
+RECONCILE_UNIT="/usr/lib/systemd/system/davcos-kernel-reconcile.service"
+[[ -s "$RECONCILE_SCRIPT" ]] || {
+    echo "Missing DavCOS kernel reconciliation script." >&2
+    exit 1
+}
+[[ -s "$RECONCILE_UNIT" ]] || {
+    echo "Missing DavCOS kernel reconciliation service." >&2
+    exit 1
+}
+install -d -m 0755 /etc/systemd/system/multi-user.target.wants
+ln -sfn "$RECONCILE_UNIT" \
+    /etc/systemd/system/multi-user.target.wants/davcos-kernel-reconcile.service
+
 CANONICAL_KERNELS="$(find /usr/lib/modules -mindepth 2 -maxdepth 2 -type f -name vmlinuz -print)"
 CANONICAL_COUNT="$(printf '%s\n' "$CANONICAL_KERNELS" | sed '/^$/d' | wc -l)"
 if [[ "$CANONICAL_COUNT" -ne 1 ]]; then
@@ -133,7 +148,7 @@ cat > /usr/share/davcos/kernel-prototype.txt <<EOF
 Prototype: CachyOS default with Bazzite kernel retained as non-canonical alternate
 CachyOS kernel: $CACHYOS_KERNEL_RELEASE
 Bazzite kernel: $BASE_KERNEL_RELEASE
-Boot entries: not provided by this prototype
+Boot entries: automatically reconciled for the active deployment at boot
 NVIDIA modules: not included
 EOF
 chmod 0644 /usr/share/davcos/kernel-prototype.txt
