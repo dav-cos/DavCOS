@@ -241,7 +241,7 @@ These tests validate package integration, signing metadata, initramfs generation
 
 ## Installed boot lifecycle inspection
 
-A read-only inspection of an installed UEFI DavCOS development system was completed on 2026-12-17. This records the actual boot stack before any production kernel migration:
+A read-only inspection of an installed UEFI DavCOS development system was completed on 2026-12-21. This records the actual boot stack before any production kernel migration:
 
 | Component | Observed state |
 |---|---|
@@ -262,23 +262,33 @@ The installed ostree-finalize-staged.service is static and uses RemainAfterExit=
 
 The installed ostree-boot-complete.service is conditional. Its trigger conditions were not met during the inspected boot, and the journal confirms that it was skipped. It must not be treated as a universal synchronization hook.
 
-### Candidate integration point
+### Implemented boot-time integration
 
-Systemd's ExecStopPost= runs after the stop operation, including after the configured ExecStop= command, and exposes SERVICE_RESULT, EXIT_CODE, and EXIT_STATUS. An additive drop-in on ostree-finalize-staged.service is therefore a candidate for invoking a lightweight DavCOS entry-reconciliation command after OSTree finalization.
+The prototype now enables `davcos-kernel-reconcile.service` at `multi-user.target`. The unit is guarded by the presence of `/usr/share/davcos/kernel-prototype.txt`, so the service is not enabled in the production images and will not run there.
 
-This is not yet implemented or validated. A disposable UEFI VM must verify command ordering, the service result checks, access to the finalized deployment, and safe BLS writes while the normal /boot mount is read-only. The hook must safely no-op when no staged deployment was finalized and when OSTree finalization fails.
+The service invokes `system_files/usr/libexec/davcos/reconcile-kernel-entries`. At boot, the script:
 
-A boot-time reconciliation service may additionally be required for initial installation, recovery, or rollback to a deployment without a previously generated alternate-kernel entry. Its mount namespace and write behavior must be independently tested. No global remount of /boot, automatic stale-entry cleanup, or change to the default kernel is permitted at this stage.
+1. Reads the active `ostree=` argument from `/proc/cmdline` and extracts the deployment checksum.
+2. Resolves `/boot/loader` to discover the actual BLS entries directory; it does not hard-code `/boot/loader.0/entries`.
+3. Finds exactly one original BLS entry whose `options` line contains the exact active `ostree=` argument.
+4. Reads the canonical kernel and initramfs paths from that entry, and locates exactly one `vmlinuz.alternate` plus its `initramfs.img` under `/usr/lib/modules`.
+5. Copies the alternate kernel and initramfs into the same `/boot/ostree/<deployment>/` directory as the canonical artifacts.
+6. Creates `davcos-<deployment-checksum>-bazzite.conf`, retaining the complete original `options` line and using the copied Bazzite kernel/initramfs.
+7. Changes only the `title` line of the original OSTree entry to include the canonical kernel family and full release. The fallback title includes `Bazzite` and its full release.
 
-The observed BLS path is installation-specific. The future implementation must discover the actual BLS directory and validate all referenced kernel/initramfs paths rather than assuming /boot/loader.0/entries.
+The systemd unit sets `PrivateMounts=yes`. The script requires `/boot` to be a separate mount point, temporarily remounts it read-write inside the service's private mount namespace, and restores its original read-only state before exiting. It fails closed if the active deployment, BLS entry, artifact paths, or alternate kernel are ambiguous or missing.
+
+This first implementation reconciles the deployment that has actually booted. A new deployment receives its Bazzite fallback entry on its first successful boot; if that boot fails, the existing OSTree rollback entry remains available. When an older deployment is selected through rollback, the service runs again against that active deployment. No shutdown-time `ExecStopPost` hook is installed.
+
+The service and script are included in the common system overlay but are enabled only by `build_files/build-kernel-prototype.sh`. The production images remain unchanged. No stale BLS entry or kernel artifact is automatically deleted; deployment pruning and garbage-collection behavior must be validated before cleanup is implemented.
 
 See [Kernel and boot architecture](KERNEL-BOOT-ARCHITECTURE.md) for the updated lifecycle proposal and validation gates.
 
 ## Production migration status
 
-The production `Containerfile` and `Containerfile.nvidia` have not yet been changed to install CachyOS. The standard image still uses the Bazzite DX kernel. The NVIDIA image still imports the matching Universal Blue AKMODS payload. The alternate Bazzite kernel is not yet a selectable boot option.
+The production `Containerfile` and `Containerfile.nvidia` have not yet been changed to install CachyOS. The standard image still uses the Bazzite DX kernel. The NVIDIA image still imports the matching Universal Blue AKMODS payload. The alternate-kernel BLS reconciler is enabled only in the separate prototype image.
 
-The next implementation stage is the bootloader design described in [KERNEL-BOOT-ARCHITECTURE.md](KERNEL-BOOT-ARCHITECTURE.md). Only after the entry-generation and update/rollback lifecycle are validated should the CachyOS kernel and RPM Fusion NVIDIA build be integrated into the production images.
+The next implementation stage is to validate the automatic reconciler in the prototype VM, including Secure Boot, host `/boot` mount state, deployment update, rollback, and pruning. Only after these tests pass should the CachyOS kernel and RPM Fusion NVIDIA build be integrated into the production images.
 
 
 ## Bootable CachyOS kernel prototype
