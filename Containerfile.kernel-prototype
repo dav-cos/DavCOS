@@ -18,6 +18,9 @@ RUN --network=none bootc container lint
 RUN --network=none \
     test -s /usr/share/davcos/secureboot/MOK.der \
     && test -s /usr/share/davcos/kernel-prototype.txt \
+    && test -s /usr/libexec/davcos/reconcile-kernel-entries \
+    && test -s /usr/lib/systemd/system/davcos-kernel-reconcile.service \
+    && test -L /etc/systemd/system/multi-user.target.wants/davcos-kernel-reconcile.service \
     && test -s /usr/lib/modules/*/vmlinuz \
     && test -s /usr/lib/modules/*/vmlinuz.alternate \
     && test "$(find /usr/lib/modules -mindepth 2 -maxdepth 2 -type f -name initramfs.img | wc -l)" -eq 2 \
