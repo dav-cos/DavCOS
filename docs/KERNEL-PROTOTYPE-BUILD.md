@@ -62,30 +62,37 @@ The SPICE clipboard bridge still requires a SPICE display and the `com.redhat.sp
 
 ## Automatic BLS reconciliation
 
-The bootable prototype now includes a boot-time service for the retained Bazzite kernel:
+The bootable prototype includes a boot-time service that creates a selectable Bazzite entry for every retained OSTree deployment represented by an original BLS entry:
 
 - Runtime script: `system_files/usr/libexec/davcos/reconcile-kernel-entries`.
 - Systemd unit: `system_files/usr/lib/systemd/system/davcos-kernel-reconcile.service`.
 - The unit is enabled only by `build_files/build-kernel-prototype.sh`; it is not enabled in either production image.
 - `Containerfile.kernel-prototype` checks that the script, unit, and enablement symlink are present.
-- The workflow runs `bash -n` against both kernel build scripts before building the image.
+- The workflow runs `bash -n` against both kernel build scripts and the reconciler before building the image.
 
-At boot, the service matches the active `ostree=` command-line argument to one original BLS entry, discovers the BLS directory through `/boot/loader`, copies the alternate kernel and initramfs into the matching deployment boot directory, and writes a DavCOS-owned BLS entry. It preserves the complete original `options` line. The original entry's `title` alone is normalized to `DavCOS (CachyOS <release>)`; the alternate is titled `DavCOS (Bazzite <release>)`.
+For each original BLS entry, the service parses the exact `ostree=` argument and resolves the matching link under `/sysroot/ostree/boot.<n>/<stateroot>/<boot-checksum>/<serial>`. That link resolves to the corresponding deployment root under `/sysroot/ostree/deploy/<stateroot>/deploy/`. The boot checksum in the BLS argument is distinct from the deployment checksum in the deployment directory; the script validates the link rather than assuming they match.
 
-The service runs with `PrivateMounts=yes`. The script refuses to operate unless `/boot` is a separate mount point, temporarily changes the mount to read-write inside the service namespace, and restores its original read-only state. It does not regenerate GRUB configuration, change the default kernel, install an `ExecStopPost` hook, or delete stale entries.
+The reconciler reads both kernel trees from that deployment root. It validates the canonical CachyOS `vmlinuz` and initramfs, finds exactly one Bazzite `vmlinuz.alternate` and its matching `initramfs.img`, and copies the alternate artifacts into the same `/boot/ostree` directory referenced by the original BLS entry. It then writes `davcos-<boot-checksum>-bazzite.conf` with the exact original `options` line. The original entry's `title` alone is normalized to `DavCOS (CachyOS <release>)`; the alternate is titled `DavCOS (Bazzite <release>)`.
 
-The reconciler runs after a deployment has booted. Consequently, a newly installed deployment receives its alternate entry after its first successful boot. Rollback boots are reconciled in the same way when the rollback deployment becomes active. This first version intentionally does not create entries for not-yet-booted staged deployments and does not implement stale-entry cleanup.
+The reconciler processes all retained deployments represented by original BLS entries, not just the running deployment. With the current and rollback deployments both retained, it generates two Bazzite fallback entries and normalizes both original CachyOS titles: four entries in total. Each additional retained deployment represented by a valid OSTree BLS link receives the same pair of kernel choices. Stale original entries whose deployment link no longer exists are skipped; broken links and ambiguous kernel layouts cause a fail-closed error.
+
+Before writing BLS entries, the script preflights the total size of all alternate artifacts that need copying and checks free space on `/boot`, preserving a 32 MiB reserve. It copies all kernel/initramfs pairs before changing any BLS file, so a failed copy cannot publish a BLS entry pointing to a partial artifact. The script does not delete stale DavCOS entries or kernel files.
+
+The service runs with `PrivateMounts=yes`. The script refuses to operate unless `/boot` is a separate mount point, temporarily changes the mount to read-write inside the service namespace, and restores its original read-only state. It does not regenerate GRUB configuration, change the default kernel, or install an `ExecStopPost` hook.
+
+The reconciler runs after a deployment has booted. A new deployment is therefore reconciled on its first successful boot, at which point the script also reconciles the retained rollback deployment. If the new deployment fails before that first successful boot, the existing OSTree rollback entry remains the recovery path. Automatic stale-entry cleanup remains intentionally out of scope until OSTree retention and pruning behavior has been validated.
 
 ### VM validation checklist
 
 After installing the updated immutable prototype image in a disposable UEFI/Secure Boot VM:
 
 1. Confirm `systemctl status davcos-kernel-reconcile.service` reports a successful run.
-2. Confirm the original active deployment entry is titled `DavCOS (CachyOS <release>)` and its `options`, `linux`, and `initrd` directives still point to the active deployment.
-3. Confirm a `davcos-<deployment-checksum>-bazzite.conf` entry exists and uses the exact same `options` line.
-4. Confirm the alternate kernel and initramfs exist under the same `/boot/ostree/<deployment>/` directory as the canonical artifacts.
+2. Confirm both original OSTree entries are titled `DavCOS (CachyOS <release>)` and retain their original `options`, `linux`, and `initrd` directives.
+3. Confirm one `davcos-<boot-checksum>-bazzite.conf` exists for each retained deployment and each uses the exact `options` line from its corresponding original entry.
+4. Confirm each Bazzite kernel and initramfs comes from the same deployment root as its corresponding CachyOS kernel.
 5. Confirm `findmnt /boot` reports read-only in the host namespace after the service completes.
-6. Select the Bazzite entry in GRUB and confirm `uname -r` reports the Bazzite release while `bootc status` reports the same deployment.
-7. Test a new deployment and rollback. Verify that each deployment gets its own fallback entry after it successfully boots and that previous deployment entries remain usable.
+6. Select the Bazzite entry for the current deployment in GRUB and confirm `uname -r` reports the Bazzite release while `bootc status` identifies the current deployment.
+7. Select the Bazzite entry for the rollback deployment and confirm `bootc status` identifies the rollback deployment.
+8. Test a new deployment and rollback. Verify that every retained deployment with a valid original BLS entry receives its own Bazzite fallback.
 
 Do not test automatic stale-entry cleanup yet. The service deliberately leaves stale DavCOS entries and artifacts untouched until OSTree retention and pruning behavior has been validated.
