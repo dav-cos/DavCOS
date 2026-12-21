@@ -85,7 +85,7 @@ This is a candidate, not an implemented or validated hook. Before adopting it, a
 4. The hook remains safe when the service stops without a newly staged deployment, during shutdown/restart, and when finalization fails.
 5. The additional work completes within the service's shutdown budget and cannot prevent a safe reboot.
 
-ExecStopPost is not sufficient by itself. A separate boot-time reconciliation path may be needed for first installation, recovery, rollback to a deployment whose alternate entry was never generated, or repair of missing entries. That path must be tested for safe /boot access in its own mount namespace; the normal read-only mount must not be remounted globally or left writable.
+ExecStopPost is not sufficient by itself and is not installed. The prototype instead implements a boot-time reconciliation service for first installation, recovery, and rollback to a deployment whose alternate entry was never generated. Its private mount namespace and `/boot` write/restore behavior still require VM validation; the normal host mount must remain read-only.
 
 ### Revised lifecycle design
 
