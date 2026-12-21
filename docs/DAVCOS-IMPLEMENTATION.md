@@ -293,14 +293,14 @@ The next implementation stage is to validate the automatic reconciler in the pro
 
 ## Bootable CachyOS kernel prototype
 
-The prototype remains separate from the production Containerfiles, but now reuses the common DavCOS system overlay and package setup. This keeps the VM test image representative of the shared desktop experience, including the SPICE clipboard integration and system-wide Secure Boot enrollment recipe. The prototype is intentionally separate from production kernel and NVIDIA integration:
+The prototype remains separate from the production Containerfiles, but now reuses the common DavCOS system overlay and package setup. This keeps the VM test image representative of the shared desktop experience, including the SPICE clipboard integration and system-wide Secure Boot enrollment recipe.
 
-- \`Containerfile.kernel-prototype\` starts from the Bazzite DX stable base.
-- \`build_files/build-kernel-prototype.sh\` installs the standard \`kernel-cachyos\` and matching \`kernel-cachyos-devel-matched\` packages, signs the CachyOS and Bazzite kernel images with the DavCOS MOK, and retains the Bazzite image as \`vmlinuz.alternate\`.
-- Both initramfs images are checked with \`lsinitrd\`; the image must pass \`bootc container lint\`.
+- `Containerfile.kernel-prototype` starts from the Bazzite DX stable base.
+- `build_files/build-kernel-prototype.sh` installs the standard `kernel-cachyos` and matching `kernel-cachyos-devel-matched` packages, signs the CachyOS and Bazzite kernel images with the DavCOS MOK, retains the Bazzite image as `vmlinuz.alternate`, and enables the boot-time reconciliation service.
+- Both initramfs images are checked with `lsinitrd`; the image must pass `bootc container lint`.
 - The public MOK certificate is retained in the image. Private signing material is supplied only as a build secret and is not copied into the image.
-- \`.github/workflows/build-kernel-prototype.yml\` runs for relevant pushes to \`dev\` and publishes immutable commit and moving \`dev\` tags to \`ghcr.io/dav-cos/davcos-kernel-prototype\`.
+- `.github/workflows/build-kernel-prototype.yml` runs for relevant pushes to `dev` and publishes immutable commit and moving `dev` tags to `ghcr.io/dav-cos/davcos-kernel-prototype`.
 
-This is a boot test image, not a production migration. It has one canonical kernel (\`vmlinuz\`, CachyOS). The Bazzite kernel is preserved as \`vmlinuz.alternate\`, but no Bazzite BLS entry is generated yet. NVIDIA modules are not included. The first VM test therefore validates the CachyOS boot path only; bootc deployment rollback remains the recovery path if the kernel does not boot.
+This is a boot test image, not a production migration. It has one canonical kernel (`vmlinuz`, CachyOS). After a deployment successfully boots, `davcos-kernel-reconcile.service` copies the signed Bazzite alternate and its initramfs into that deployment's boot directory, creates a separate BLS fallback entry, and updates the displayed titles to include kernel family and full version. The service is enabled only in the prototype. NVIDIA modules are not included. The first boot of a new deployment must succeed before its Bazzite fallback entry is generated; the previous bootc deployment remains the recovery path if it does not.
 
-To test it, create a snapshot of a disposable UEFI VM with the DavCOS MOK enrolled, run the workflow on \`dev\`, and use the immutable image reference from the Actions summary with \`sudo bootc switch <image-reference>\`. Reboot and verify the active kernel, deployment, and retained kernel artifacts before attempting any BLS modifications.
+To test it, create a snapshot of a disposable UEFI VM with the DavCOS MOK enrolled, run the workflow on `dev`, and use the immutable image reference from the Actions summary with `sudo bootc switch <image-reference>`. After boot, inspect `systemctl status davcos-kernel-reconcile.service`, the generated entries under `/boot/loader/entries`, and `findmnt /boot`. Select the Bazzite entry and verify `uname -r` and `bootc status`. Then test update and rollback; do not remove stale entries or artifacts manually as part of this first validation.
