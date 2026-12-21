@@ -9,7 +9,7 @@ DavCOS intends to use the standard CachyOS kernel as its default kernel on both 
 
 Both CPUs support x86-64-v3. The selected CachyOS package is the standard `kernel-cachyos` build, not the LTS or server flavor. The tested kernel package is built for the current Fedora 45 base.
 
-**Status:** the isolated CachyOS kernel build and boot have been validated in a UEFI VM. The prototype now includes a boot-time BLS reconciler that creates a Bazzite fallback entry for the active deployment and assigns versioned DavCOS titles. Automatic update/rollback lifecycle behavior and private `/boot` mount isolation still require VM validation. No production Containerfile has been migrated.
+**Status:** the isolated CachyOS kernel build and boot have been validated in a UEFI VM. The prototype boot-time BLS reconciler now processes every retained deployment represented by an original OSTree BLS entry and creates a Bazzite fallback alongside its CachyOS entry. For the inspected current-plus-rollback layout this yields four entries. The multi-deployment implementation has passed synthetic filesystem tests; runtime validation on the installed VM, including `/boot` mount isolation and selecting the rollback deployment's Bazzite kernel, remains pending. No production Containerfile has been migrated.
 
 ## Current repository implementation
 
@@ -89,19 +89,21 @@ ExecStopPost is not sufficient by itself and is not installed. The prototype ins
 
 ### Revised lifecycle design
 
-The prototype implements the first runtime reconciliation stage:
+The prototype's boot-time reconciler now processes all retained OSTree deployments represented by original BLS entries, not only the deployment that is currently running:
 
-- OSTree remains responsible for creating, retaining, and removing deployment entries. DavCOS changes only the `title` field of the active deployment's original entry; its `options`, `linux`, `initrd`, and other metadata are preserved.
-- DavCOS creates a separate BLS entry for the alternate Bazzite kernel. Its `options` line is copied from the active deployment's original entry, preserving the exact `ostree=` argument and complete kernel command line.
-- The new entry is named `davcos-<deployment-checksum>-bazzite.conf`; it is not keyed to the unstable `ostree-1` or `ostree-2` numbering.
-- The reconciler discovers `/boot/loader/entries` by resolving `/boot/loader`, validates the active deployment against `/proc/cmdline`, and derives the artifact directory from the matching OSTree entry.
-- The service runs at boot and is enabled only in the kernel prototype. It creates the fallback for the deployment that has actually booted, including after a rollback.
+- OSTree remains responsible for creating, retaining, and removing deployment entries. DavCOS changes only the `title` field of each original entry; its `options`, `linux`, `initrd`, and other metadata are preserved.
+- For each original BLS entry, the reconciler parses its exact `ostree=` argument and resolves `/sysroot/ostree/boot.<n>/<stateroot>/<boot-checksum>/<serial>`. The `<serial>` symlink points to the corresponding deployment root under `/sysroot/ostree/deploy/<stateroot>/deploy/`. The deployment checksum and boot checksum are distinct and are never treated as interchangeable.
+- The deployment root is the source of truth for both kernel trees. The reconciler validates the canonical `vmlinuz` and `initramfs.img`, locates exactly one `vmlinuz.alternate` and its matching `initramfs.img`, and copies the alternate pair into the `/boot/ostree` directory referenced by that deployment's original BLS entry.
+- DavCOS creates one separate BLS entry for the alternate Bazzite kernel per retained deployment. Its `options` line is copied byte-for-byte from that deployment's original entry, preserving the complete kernel command line and exact `ostree=` reference.
+- The alternate entry is named `davcos-<boot-checksum>-bazzite.conf`; it is not keyed to the unstable `ostree-1` or `ostree-2` numbering. The boot checksum is used for the filename and OSTree link lookup; the deployment checksum is logged separately.
+- The reconciler discovers `/boot/loader/entries` by resolving `/boot/loader`. It skips stale original entries whose OSTree deployment link no longer exists, but fails closed on broken links, ambiguous kernel layouts, or invalid paths.
+- The service runs at boot and is enabled only in the kernel prototype. With two retained deployments (current and rollback), it produces four choices: CachyOS and Bazzite for each deployment. More retained deployments produce two choices each.
+- Before changing BLS files, the script calculates the total size of missing or changed alternate artifacts and checks available space on `/boot`, retaining a 32 MiB reserve. It copies all required kernel/initramfs pairs before publishing any BLS changes. A failed copy can leave an unreferenced artifact, but does not publish an entry pointing to a partial file.
 - The service uses `PrivateMounts=yes`; the script temporarily remounts `/boot` read-write in that private mount namespace and restores its original read-only state before exiting.
 - Leave `bootloader-update.service`, bootupd, shim, and the main GRUB configuration under their existing owners. No `grub2-mkconfig` invocation is used.
-- Do not delete stale entries or kernel artifacts until deployment retention, rollback, and garbage-collection behavior has been demonstrated.
+- Do not delete stale DavCOS entries or kernel artifacts until deployment retention, rollback, and garbage-collection behavior has been demonstrated.
 
-The service is deliberately boot-time rather than a shutdown-time `ExecStopPost` hook. A new deployment receives its alternate entry on its first successful boot; its previous deployment remains available through the existing OSTree rollback entry if that first boot fails. The `ExecStopPost` approach remains unimplemented because access to the staged deployment's kernel artifacts and the shutdown-time mount context have not been validated.
-
+A new deployment receives its Bazzite entry on its first successful boot. At that boot, the reconciler also processes any other retained deployment that still has an original BLS entry and a valid OSTree deployment link. If the first boot of a new deployment fails, the pre-existing OSTree rollback entry remains available. The `ExecStopPost` approach remains unimplemented because access to staged deployment artifacts and the shutdown-time mount context have not been validated.
 Systemd reference: https://www.freedesktop.org/software/systemd/man/latest/systemd.service.html.
 
 ## Bootable prototype validation
