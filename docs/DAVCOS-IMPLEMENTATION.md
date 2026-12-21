@@ -264,26 +264,24 @@ The installed ostree-boot-complete.service is conditional. Its trigger condition
 
 ### Implemented boot-time integration
 
-The prototype now enables `davcos-kernel-reconcile.service` at `multi-user.target`. The unit is guarded by the presence of `/usr/share/davcos/kernel-prototype.txt`, so the service is not enabled in the production images and will not run there.
+The prototype enables `davcos-kernel-reconcile.service` at `multi-user.target`. The unit is guarded by the presence of `/usr/share/davcos/kernel-prototype.txt`, so the service is not enabled in the production images and will not run there.
 
 The service invokes `system_files/usr/libexec/davcos/reconcile-kernel-entries`. At boot, the script:
 
-1. Reads the active `ostree=` argument from `/proc/cmdline` and extracts the deployment checksum.
-2. Resolves `/boot/loader` to discover the actual BLS entries directory; it does not hard-code `/boot/loader.0/entries`.
-3. Finds exactly one original BLS entry whose `options` line contains the exact active `ostree=` argument.
-4. Reads the canonical kernel and initramfs paths from that entry, and locates exactly one `vmlinuz.alternate` plus its `initramfs.img` under `/usr/lib/modules`.
-5. Copies the alternate kernel and initramfs into the same `/boot/ostree/<deployment>/` directory as the canonical artifacts.
-6. Creates `davcos-<deployment-checksum>-bazzite.conf`, retaining the complete original `options` line and using the copied Bazzite kernel/initramfs.
-7. Changes only the `title` line of the original OSTree entry to include the canonical kernel family and full release. The fallback title includes `Bazzite` and its full release.
+1. Resolves `/boot/loader` to discover the actual BLS entries directory; it does not hard-code `/boot/loader.0/entries`.
+2. Enumerates original BLS entries, excluding DavCOS-generated entries, and parses the exact `ostree=` argument from each entry's `options` line.
+3. Resolves each reference through `/sysroot/ostree/boot.<n>/<stateroot>/<boot-checksum>/<serial>`. The symlink identifies the corresponding deployment root under `/sysroot/ostree/deploy/<stateroot>/deploy/`. The boot checksum and deployment checksum are different identifiers; the script verifies the symlink and does not assume equality.
+4. Reads the canonical kernel and initramfs and the alternate `vmlinuz.alternate` plus its `initramfs.img` from that deployment's own `/usr/lib/modules` tree.
+5. Copies the alternate pair into the same `/boot/ostree` artifact directory referenced by that deployment's original BLS entry.
+6. Creates `davcos-<boot-checksum>-bazzite.conf` with the exact original `options` line, and changes only the original entry's `title` to include the canonical kernel family and full release.
 
-The systemd unit sets `PrivateMounts=yes`. The script requires `/boot` to be a separate mount point, temporarily remounts it read-write inside the service's private mount namespace, and restores its original read-only state before exiting. It fails closed if the active deployment, BLS entry, artifact paths, or alternate kernel are ambiguous or missing.
+The script processes every retained deployment represented by an original BLS entry. In the inspected VM, this includes the current deployment and the rollback deployment, so the resulting menu contains four entries: CachyOS and Bazzite for each deployment. A valid additional retained deployment receives the same pair. Original entries with no corresponding OSTree deployment link are treated as stale and skipped; broken links and ambiguous kernel layouts fail closed.
 
-This first implementation reconciles the deployment that has actually booted. A new deployment receives its Bazzite fallback entry on its first successful boot; if that boot fails, the existing OSTree rollback entry remains available. When an older deployment is selected through rollback, the service runs again against that active deployment. No shutdown-time `ExecStopPost` hook is installed.
+Before writing BLS files, the script calculates the aggregate size of alternate artifacts that need copying and checks free space on `/boot`, retaining a 32 MiB reserve. It copies all required kernel/initramfs pairs before publishing any BLS changes. A copy failure may leave an unreferenced artifact, but it cannot create an entry that points to a partial file. DavCOS does not remove stale BLS entries or kernel artifacts.
 
-The service and script are included in the common system overlay but are enabled only by `build_files/build-kernel-prototype.sh`. The production images remain unchanged. No stale BLS entry or kernel artifact is automatically deleted; deployment pruning and garbage-collection behavior must be validated before cleanup is implemented.
+The systemd unit sets `PrivateMounts=yes`. The script requires `/boot` to be a separate mount point, temporarily remounts it read-write inside the service's private mount namespace, and restores its original read-only state before exiting. It fails closed if the deployment link, BLS entry, artifact paths, or kernel layout are ambiguous or missing.
 
-See [Kernel and boot architecture](KERNEL-BOOT-ARCHITECTURE.md) for the updated lifecycle proposal and validation gates.
-
+This remains a boot-time service. A newly deployed image is reconciled on its first successful boot, and the same run also handles any retained rollback deployment with a valid original BLS entry. No shutdown-time `ExecStopPost` hook is installed. No stale-entry cleanup is implemented; OSTree retention and garbage-collection behavior must be validated before cleanup is considered.
 ## Production migration status
 
 The production `Containerfile` and `Containerfile.nvidia` have not yet been changed to install CachyOS. The standard image still uses the Bazzite DX kernel. The NVIDIA image still imports the matching Universal Blue AKMODS payload. The alternate-kernel BLS reconciler is enabled only in the separate prototype image.
