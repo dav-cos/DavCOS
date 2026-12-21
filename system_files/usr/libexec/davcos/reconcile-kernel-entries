@@ -18,11 +18,11 @@ fi
 
 active_ostree=""
 read -r -a cmdline_args </proc/cmdline
-for arg in "\${cmdline_args[@]}"; do
+for arg in "${cmdline_args[@]}"; do
     case "$arg" in
         ostree=*)
             [[ -z "$active_ostree" ]] || fail "multiple ostree= arguments found"
-            active_ostree="\${arg#ostree=}"
+            active_ostree="${arg#ostree=}"
             ;;
     esac
 done
@@ -35,10 +35,10 @@ fi
 if [[ ! "$active_ostree" =~ ^/ostree/boot\.[0-9]+/[^/]+/([[:xdigit:]]+)/[0-9]+$ ]]; then
     fail "unrecognized OSTree deployment argument: $active_ostree"
 fi
-deployment_checksum="\${BASH_REMATCH[1]}"
+deployment_checksum="${BASH_REMATCH[1]}"
 
 loader_root="$(readlink -e /boot/loader)" || fail "/boot/loader is missing or unresolved"
-bls_dir="\${loader_root}/entries"
+bls_dir="${loader_root}/entries"
 [[ -d "$bls_dir" ]] || fail "BLS entries directory not found: $bls_dir"
 [[ -d /usr/lib/modules ]] || fail "/usr/lib/modules is missing"
 
@@ -58,9 +58,9 @@ for entry in "$bls_dir"/*.conf; do
 
     entry_ostree=""
     read -r -a option_args <<< "$entry_options"
-    for option in "\${option_args[@]}"; do
+    for option in "${option_args[@]}"; do
         case "$option" in
-            ostree=*) entry_ostree="\${option#ostree=}" ;;
+            ostree=*) entry_ostree="${option#ostree=}" ;;
         esac
     done
 
@@ -69,8 +69,8 @@ for entry in "$bls_dir"/*.conf; do
     fi
 done
 
-(("\${#matching_entries[@]}" == 1)) || fail "expected exactly one OSTree BLS entry for the active deployment; found \${#matching_entries[@]}"
-parent_entry="\${matching_entries[0]}"
+[[ "${#matching_entries[@]}" -eq 1 ]] || fail "expected exactly one OSTree BLS entry for the active deployment; found ${#matching_entries[@]}"
+parent_entry="${matching_entries[0]}"
 
 entry_options="$(awk '$1 == "options" {
     sub(/^[[:space:]]*options[[:space:]]+/, "")
@@ -80,11 +80,11 @@ entry_options="$(awk '$1 == "options" {
 mapfile -t linux_paths < <(awk '$1 == "linux" || $1 == "linuxefi" { print $2 }' "$parent_entry")
 mapfile -t initrd_paths < <(awk '$1 == "initrd" { print $2 }' "$parent_entry")
 
-(("\${#linux_paths[@]}" == 1)) || fail "expected exactly one linux directive in $parent_entry"
-(("\${#initrd_paths[@]}" == 1)) || fail "expected exactly one initrd directive in $parent_entry"
+[[ "${#linux_paths[@]}" -eq 1 ]] || fail "expected exactly one linux directive in $parent_entry"
+[[ "${#initrd_paths[@]}" -eq 1 ]] || fail "expected exactly one initrd directive in $parent_entry"
 
-default_kernel_path="\${linux_paths[0]}"
-default_initrd_path="\${initrd_paths[0]}"
+default_kernel_path="${linux_paths[0]}"
+default_initrd_path="${initrd_paths[0]}"
 case "$default_kernel_path" in
     /boot/ostree/*) ;;
     *) fail "unexpected canonical kernel path: $default_kernel_path" ;;
@@ -101,13 +101,13 @@ boot_artifact_dir="$(dirname "$default_kernel_path")"
 
 default_kernel_file="$(basename "$default_kernel_path")"
 [[ "$default_kernel_file" == vmlinuz-* ]] || fail "unrecognized canonical kernel filename: $default_kernel_file"
-default_release="\${default_kernel_file#vmlinuz-}"
+default_release="${default_kernel_file#vmlinuz-}"
 default_module_dir="/usr/lib/modules/$default_release"
 [[ -s "$default_module_dir/vmlinuz" ]] || fail "canonical kernel is not present in the active module tree: $default_module_dir/vmlinuz"
 
 alternate_kernel_images=(/usr/lib/modules/*/vmlinuz.alternate)
-(("\${#alternate_kernel_images[@]}" == 1)) || fail "expected exactly one alternate kernel image; found \${#alternate_kernel_images[@]}"
-alternate_kernel_source="\${alternate_kernel_images[0]}"
+[[ "${#alternate_kernel_images[@]}" -eq 1 ]] || fail "expected exactly one alternate kernel image; found ${#alternate_kernel_images[@]}"
+alternate_kernel_source="${alternate_kernel_images[0]}"
 alternate_module_dir="$(dirname "$alternate_kernel_source")"
 alternate_release="$(basename "$alternate_module_dir")"
 alternate_initramfs_source="$alternate_module_dir/initramfs.img"
@@ -156,7 +156,7 @@ copy_if_different() {
     local source="$1"
     local target="$2"
     local mode="$3"
-    local temporary="\${target}.davcos-tmp.$$"
+    local temporary="${target}.davcos-tmp.$$"
 
     if [[ -s "$target" ]] && cmp -s "$source" "$target"; then
         return 0
