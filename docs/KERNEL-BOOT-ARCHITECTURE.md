@@ -152,7 +152,7 @@ Create a dedicated `davcos-kernel` component. It should be independent of RakuOS
 
 The exact mechanism remains to be designed against the installed system. The component is expected to:
 
-- Discover the kernels belonging to the active bootc deployment.
+- Discover the kernels belonging to every retained bootc deployment represented by a valid original OSTree BLS entry.
 - Create a selectable boot entry for the alternate kernel without replacing or corrupting bootc's deployment entries.
 - Preserve the kernel command line required by the active deployment, including root filesystem, encryption, console, and OSTree/bootc arguments.
 - Ensure the alternate entry references the correct kernel and initramfs from the same deployment.
