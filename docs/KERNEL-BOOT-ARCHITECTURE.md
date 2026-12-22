@@ -73,7 +73,7 @@ The installed ostree-finalize-staged.service is a static, RemainAfterExit=yes un
 
 The installed ostree-boot-complete.service is conditionally activated. Its conditions include the OSTree boot command line and specific completion/failure markers. In the inspected boot it was skipped because none of its trigger conditions were met. It is therefore not a universal deployment synchronization hook.
 
-### Candidate hook: additive ExecStopPost
+### Additive ExecStopPost hook
 
 Systemd guarantees that ExecStopPost= commands run after the service's stop operation, including after configured ExecStop= commands. It also exposes SERVICE_RESULT, EXIT_CODE, and EXIT_STATUS to the post-stop command. This makes an additive drop-in for ostree-finalize-staged.service a plausible place to invoke a lightweight DavCOS reconciliation command after OSTree has attempted staged finalization.
 
