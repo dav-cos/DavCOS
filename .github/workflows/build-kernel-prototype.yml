@@ -9,6 +9,7 @@ on:
       - "Containerfile.kernel-prototype"
       - "build_files/**"
       - "system_files/**"
+      - "tests/**"
       - ".github/workflows/build-kernel-prototype.yml"
   workflow_dispatch:
 
@@ -42,6 +43,7 @@ jobs:
           bash -n build_files/build-kernel-prototype.sh
           bash -n system_files/usr/libexec/davcos/reconcile-kernel-entries
           bash -n system_files/usr/libexec/davcos/davcos-spice-clipboard-bridge
+          bash tests/test-spice-clipboard-bridge.sh
           systemd-analyze verify system_files/usr/lib/systemd/system/davcos-kernel-reconcile.service
           systemd-analyze --user verify system_files/usr/lib/systemd/user/davcos-spice-clipboard.service
 
