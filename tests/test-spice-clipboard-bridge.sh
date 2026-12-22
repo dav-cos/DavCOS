@@ -49,4 +49,4 @@ printf 'new text\n\n' | cmp - "$FAKE_CLIPBOARD"
 printf 'new text\n\n' | bash "$bridge" --sync
 [[ "$(wc -l < "$FAKE_LOG")" -eq 1 ]] || { echo "Reflected clipboard content caused a feedback write" >&2; exit 1; }
 
-echo "PASS: clipboard deduplication, exact text preservation, and feedback-loop prevention"
+echo "PASS: clipboard deduplication, exact text preservation, feedback-loop prevention, and lock-fd isolation"
