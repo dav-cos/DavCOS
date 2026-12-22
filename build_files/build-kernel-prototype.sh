@@ -6,7 +6,7 @@ MOK_CERT_DER="/run/secrets/davcos-mok.der"
 WORK_DIR="$(mktemp -d /tmp/davcos-kernel-prototype.XXXXXX)"
 trap 'rm -rf "$WORK_DIR"' EXIT
 
-for tool in dnf5 rpm sbsign sbverify openssl dracut lsinitrd; do
+for tool in dnf5 rpm sbsign sbverify openssl dracut lsinitrd jq unshare; do
     command -v "$tool" >/dev/null || {
         echo "Required tool is missing: $tool" >&2
         exit 1
@@ -161,7 +161,7 @@ cat > /usr/share/davcos/kernel-prototype.txt <<EOF
 Prototype: CachyOS default with Bazzite kernel retained as non-canonical alternate
 CachyOS kernel: $CACHYOS_KERNEL_RELEASE
 Bazzite kernel: $BASE_KERNEL_RELEASE
-Boot entries: automatically reconciled for the active deployment at boot
+Boot entries: reconciled after staged finalization and during normal boot
 NVIDIA modules: not included
 EOF
 chmod 0644 /usr/share/davcos/kernel-prototype.txt
@@ -169,4 +169,4 @@ chmod 0644 /usr/share/davcos/kernel-prototype.txt
 echo "CachyOS kernel prototype image preparation completed."
 echo "Default kernel: $CACHYOS_KERNEL_RELEASE"
 echo "Retained Bazzite kernel: $BASE_KERNEL_RELEASE"
-echo "No alternate-kernel BLS entry is installed by this prototype."
+echo "No BLS entries are written during the image build; runtime reconciliation handles retained deployments."
