@@ -1,6 +1,5 @@
 [Unit]
 Description=DavCOS Wayland to SPICE clipboard bridge
-After=graphical-session.target
 PartOf=graphical-session.target
 ConditionPathExists=/dev/virtio-ports/com.redhat.spice.0
 StartLimitIntervalSec=300
