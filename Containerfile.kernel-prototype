@@ -20,6 +20,9 @@ RUN --network=none \
     && test -s /usr/share/davcos/kernel-prototype.txt \
     && test -s /usr/libexec/davcos/reconcile-kernel-entries \
     && test -s /usr/lib/systemd/system/davcos-kernel-reconcile.service \
+    && test -s /usr/libexec/davcos/reconcile-kernel-entries-after-finalize \
+    && test -s /usr/lib/systemd/system/ostree-finalize-staged.service.d/10-davcos-kernel-reconcile.conf \
+    && rpm -q jq util-linux-core \
     && test -L /etc/systemd/system/multi-user.target.wants/davcos-kernel-reconcile.service \
     && test -s /usr/lib/modules/*/vmlinuz \
     && test -s /usr/lib/modules/*/vmlinuz.alternate \
