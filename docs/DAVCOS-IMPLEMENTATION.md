@@ -58,15 +58,15 @@ DavCOS installs a system-wide `ujust enroll-secure-boot-keys` recipe through `sy
 
 ## SPICE clipboard integration
 
-Both production variants include `spice-vdagent`, `wl-clipboard`, and `xclip`. These packages provide SPICE guest-agent support and the Wayland-to-X11 clipboard handoff required by KDE Plasma Wayland guests.
+Both production variants include `spice-vdagent`, `wl-clipboard`, `xclip`, and `xset`. These packages provide SPICE guest-agent support, Wayland-to-X11 clipboard handoff, and an Xwayland connectivity probe for KDE Plasma Wayland guests.
 
 The implementation consists of:
 
-- `system_files/usr/libexec/davcos/davcos-spice-clipboard-bridge`: watches the Wayland clipboard with `wl-paste --watch` and copies each update to the X11 clipboard using `xclip`.
+- `system_files/usr/libexec/davcos/davcos-spice-clipboard-bridge`: discovers the active Xwayland display and its matching Xauthority file, waits for Xwayland to become reachable, then watches text clipboard changes with `wl-paste --watch` and forwards them to X11 using `xclip`. Each update is serialized and compared byte-for-byte with the current X11 selection before writing, preventing the compositor's X11-to-Wayland reflection from creating a feedback loop.
 - `system_files/usr/lib/systemd/user/davcos-spice-clipboard.service`: runs the bridge in the logged-in user's graphical session.
-- `build_files/build.sh`: enables the user service globally through `/etc/systemd/user/default.target.wants/`.
+- `build_files/build.sh`: enables the user service through `/etc/systemd/user/graphical-session.target.wants/`.
 
-The user service has a `ConditionPathExists=/dev/virtio-ports/com.redhat.spice.0` guard. Although the unit is globally enabled, systemd skips it when the SPICE guest-agent virtio-serial port is absent. This keeps the bridge dormant on physical systems and on VMs without the required SPICE channel.
+The user service is attached to `graphical-session.target` with `PartOf=graphical-session.target`, so it starts and stops with the desktop session rather than the lifetime of the user manager. It has a `ConditionPathExists=/dev/virtio-ports/com.redhat.spice.0` guard; systemd skips it when the SPICE guest-agent virtio-serial port is absent. This keeps the bridge dormant on physical systems and on VMs without the required SPICE channel.
 
 ### VM requirements
 
@@ -89,7 +89,7 @@ systemctl --user status davcos-spice-clipboard.service
 
 Copy text in a guest application and paste it into the host. Also verify the reverse direction, which is handled by the SPICE guest agent.
 
-The integration has been manually verified in a Bazzite DX KDE Plasma Wayland guest under QEMU/KVM with SPICE. The image build and both DavCOS variants still require CI and VM validation after integration.
+The earlier bridge implementation was manually verified in a Bazzite DX KDE Plasma Wayland guest under QEMU/KVM with SPICE. The deduplication, Xwayland discovery, and graphical-session lifecycle changes are a reliability fix and require fresh CI and repeated VM clipboard tests before they can be considered validated.
 
 ## Production validation sequence
 
@@ -273,7 +273,7 @@ The service invokes `system_files/usr/libexec/davcos/reconcile-kernel-entries`. 
 3. Resolves each reference through `/sysroot/ostree/boot.<n>/<stateroot>/<boot-checksum>/<serial>`. The symlink identifies the corresponding deployment root under `/sysroot/ostree/deploy/<stateroot>/deploy/`. The boot checksum and deployment checksum are different identifiers; the script verifies the symlink and does not assume equality.
 4. Reads the canonical kernel and initramfs and the alternate `vmlinuz.alternate` plus its `initramfs.img` from that deployment's own `/usr/lib/modules` tree.
 5. Copies the alternate pair into the same `/boot/ostree` artifact directory referenced by that deployment's original BLS entry.
-6. Creates `davcos-<boot-checksum>-bazzite.conf` with the exact original `options` line, and changes only the original entry's `title` to include the canonical kernel family and full release.
+6. Creates `davcos-<boot-checksum>-bazzite.conf` with the exact original `options` line, and changes only the original entry's `title` to include the canonical kernel family and full release. It identifies the active boot checksum from `/proc/cmdline`; entries for other retained deployments are prefixed with `DavCOS Rollback`.
 
 The script processes every retained deployment represented by an original BLS entry. In the inspected VM, this includes the current deployment and the rollback deployment, so the resulting menu contains four entries: CachyOS and Bazzite for each deployment. A valid additional retained deployment receives the same pair. Original entries with no corresponding OSTree deployment link are treated as stale and skipped; broken links and ambiguous kernel layouts fail closed.
 
