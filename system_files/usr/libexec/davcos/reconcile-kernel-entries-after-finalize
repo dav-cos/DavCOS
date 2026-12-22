@@ -14,5 +14,13 @@ fi
 
 # Isolate /boot mount changes from the host namespace. The reconciler itself
 # restores the original read-only state before exiting.
-exec /usr/bin/unshare --mount --propagation private \
-    /usr/bin/bash /usr/libexec/davcos/reconcile-kernel-entries --pending
+if /usr/bin/unshare --mount --propagation private \
+    /usr/bin/bash /usr/libexec/davcos/reconcile-kernel-entries --pending; then
+    exit 0
+else
+    status=$?
+    log "WARNING: kernel-entry reconciliation failed with status $status; OSTree's finalized deployment and rollback entry are left untouched"
+    # This optional hook must never turn a successful OSTree finalization into
+    # a failed stop operation or interfere with the normal reboot path.
+    exit 0
+fi
