@@ -5,7 +5,7 @@ on:
   workflow_dispatch:
 
 permissions:
-  contents: write
+  actions: write
 
 jobs:
   dispatch:
@@ -21,7 +21,7 @@ jobs:
 
           gh api \
             --method POST \
-            repos/${GITHUB_REPOSITORY}/dispatches \
-            --field event_type=build-kernel-prototype
+            repos/${GITHUB_REPOSITORY}/actions/workflows/build-kernel-prototype.yml/dispatches \
+            --field ref=dev
 
           echo "Build event dispatched to the dev branch."
