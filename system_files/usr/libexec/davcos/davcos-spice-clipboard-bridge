@@ -26,7 +26,9 @@ if [[ "${1:-}" == "--sync" ]]; then
         exit 0
     fi
 
-    xclip -selection clipboard -i "$new_file"
+    # xclip forks into a persistent selection owner; do not let it inherit
+    # fd 9, otherwise it keeps the flock lock held after this helper exits.
+    xclip -selection clipboard -i "$new_file" 9>&-
     printf 'davcos-spice-clipboard: synchronized %s text bytes\n' "$(wc -c < "$new_file")"
     exit 0
 fi
