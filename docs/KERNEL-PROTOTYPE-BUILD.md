@@ -103,6 +103,8 @@ After installing the updated immutable prototype image in a disposable UEFI/Secu
 5. Confirm `findmnt /boot` reports read-only in the host namespace after the service completes.
 6. Select the Bazzite entry for the current deployment in GRUB and confirm `uname -r` reports the Bazzite release while `bootc status` identifies the current deployment.
 7. Select the Bazzite entry for the rollback deployment and confirm `bootc status` identifies the rollback deployment.
-8. Test a new deployment and rollback. Verify that every retained deployment with a valid original BLS entry receives its own Bazzite fallback.
+8. Run `sudo bootc upgrade` and confirm `ostree admin status --json` reports exactly one `pending: true` deployment.
+9. For a controlled test, stop `ostree-finalize-staged.service` and confirm `ExecStop` succeeds. Inspect the journal for the DavCOS post-stop hook. Before rebooting, verify that both the pending deployment and the previous booted deployment have CachyOS and Bazzite entries, with the pending deployment labeled primary and the previous deployment labeled rollback.
+10. Confirm `findmnt /boot` still reports read-only in the host namespace, reboot, and verify that the new deployment and both kernel choices boot correctly. Test rollback afterwards.
 
 Do not test automatic stale-entry cleanup yet. The service deliberately leaves stale DavCOS entries and artifacts untouched until OSTree retention and pruning behavior has been validated.
