@@ -6,7 +6,7 @@ MOK_CERT_DER="/run/secrets/davcos-mok.der"
 WORK_DIR="$(mktemp -d /tmp/davcos-kernel-prototype.XXXXXX)"
 trap 'rm -rf "$WORK_DIR"' EXIT
 
-for tool in dnf5 rpm sbsign sbverify openssl dracut lsinitrd jq unshare; do
+for tool in dnf5 rpm sbsign sbverify openssl dracut lsinitrd; do
     command -v "$tool" >/dev/null || {
         echo "Required tool is missing: $tool" >&2
         exit 1
@@ -25,6 +25,12 @@ fi
 echo "Bazzite fallback kernel: $BASE_KERNEL_RELEASE"
 
 dnf5 -y install dnf5-plugins sbsigntools dracut policycoreutils jq util-linux-core
+for tool in jq unshare; do
+    command -v "$tool" >/dev/null || {
+        echo "Required runtime tool is missing after package installation: $tool" >&2
+        exit 1
+    }
+done
 setsebool -P domain_kernel_load_modules on
 
 # Bazzite exposes /root as a symlink to /var/roothome. Dracut's kernel RPM
