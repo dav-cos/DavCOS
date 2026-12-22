@@ -1,13 +1,16 @@
 [Unit]
 Description=DavCOS Wayland to SPICE clipboard bridge
 After=graphical-session.target
+PartOf=graphical-session.target
 ConditionPathExists=/dev/virtio-ports/com.redhat.spice.0
+StartLimitIntervalSec=300
+StartLimitBurst=5
 
 [Service]
 Type=simple
 ExecStart=/usr/bin/bash /usr/libexec/davcos/davcos-spice-clipboard-bridge
 Restart=on-failure
-RestartSec=2
+RestartSec=5
 
 [Install]
-WantedBy=default.target
+WantedBy=graphical-session.target
