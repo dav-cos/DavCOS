@@ -9,7 +9,7 @@ DavCOS intends to use the standard CachyOS kernel as its default kernel on both 
 
 Both CPUs support x86-64-v3. The selected CachyOS package is the standard `kernel-cachyos` build, not the LTS or server flavor. The tested kernel package is built for the current Fedora 45 base.
 
-**Status:** the isolated CachyOS kernel build and boot have been validated in a UEFI VM. The prototype boot-time BLS reconciler now processes every retained deployment represented by an original OSTree BLS entry and creates a Bazzite fallback alongside its CachyOS entry. For the inspected current-plus-rollback layout this yields four entries. The multi-deployment implementation has passed synthetic filesystem tests and all four current/rollback × CachyOS/Bazzite boot paths have been manually validated in the installed VM. The reconciler also restores `/boot` to read-only after execution. No production Containerfile has been migrated.
+**Status:** the isolated CachyOS kernel build and boot have been validated in a UEFI VM. The prototype BLS reconciler processes every retained deployment represented by an original OSTree BLS entry and creates a Bazzite fallback alongside its CachyOS entry. An additive `ExecStopPost` hook is now implemented to run it against the pending deployment after OSTree finalization, before reboot; this new hook still requires VM validation. For the inspected current-plus-rollback layout this yields four entries. The multi-deployment implementation has passed synthetic filesystem tests and all four current/rollback × CachyOS/Bazzite boot paths have been manually validated in the installed VM. The reconciler also restores `/boot` to read-only after execution. No production Containerfile has been migrated.
 
 ## Current repository implementation
 
@@ -77,13 +77,13 @@ The installed ostree-boot-complete.service is conditionally activated. Its condi
 
 Systemd guarantees that ExecStopPost= commands run after the service's stop operation, including after configured ExecStop= commands. It also exposes SERVICE_RESULT, EXIT_CODE, and EXIT_STATUS to the post-stop command. This makes an additive drop-in for ostree-finalize-staged.service a plausible place to invoke a lightweight DavCOS reconciliation command after OSTree has attempted staged finalization.
 
-This is a candidate, not an implemented or validated hook. Before adopting it, a disposable UEFI/Secure Boot VM must establish that:
+The additive hook is implemented in the prototype, but its runtime behavior is not yet validated. The helper checks `SERVICE_RESULT`, `EXIT_CODE`, and `EXIT_STATUS`, skips unsuccessful finalization, and treats reconciliation as best-effort so a BLS-generation failure cannot turn a successful OSTree finalization into a failed stop operation. A disposable UEFI/Secure Boot VM must still establish that:
 
-1. OSTree finalization has completed successfully before the reconciliation command runs.
-2. The post-stop process can safely access the correct deployment metadata and write the intended BLS entry while /boot is normally read-only.
-3. The hook can distinguish successful finalization from failed or incomplete service execution using the systemd result variables and an independent OSTree state check.
-4. The hook remains safe when the service stops without a newly staged deployment, during shutdown/restart, and when finalization fails.
-5. The additional work completes within the service's shutdown budget and cannot prevent a safe reboot.
+1. The hook runs after `ostree admin finalize-staged` and sees the finalized pending deployment.
+2. The pending deployment and the previous booted deployment both receive the correct CachyOS and Bazzite entries before reboot.
+3. The helper can write BLS artifacts in its private mount namespace while the host `/boot` remains read-only.
+4. A stop with no pending deployment and a failed finalization both leave existing boot entries untouched.
+5. The extra work completes within the shutdown budget and does not interfere with a safe reboot.
 
 The prototype now installs an additive `ExecStopPost` drop-in at `system_files/usr/lib/systemd/system/ostree-finalize-staged.service.d/10-davcos-kernel-reconcile.conf`. Its helper launches the reconciler in a private mount namespace with `--pending`, so the deployment selected for the next boot receives both kernel entries before GRUB reads BLS. The normal boot-time unit invokes the reconciler with `--booted` as a recovery path. Both paths use the same deployment-role logic and preserve the host `/boot` mount as read-only. This hook has not yet been validated in a VM; the successful manual `systemctl stop ostree-finalize-staged.service` test established that finalization creates the pending BLS entry before reboot, but did not test the installed drop-in.
 
@@ -97,7 +97,7 @@ The prototype's reconciler processes all retained OSTree deployments represented
 - DavCOS creates one separate BLS entry for the alternate Bazzite kernel per retained deployment. Its `options` line is copied byte-for-byte from that deployment's original entry, preserving the complete kernel command line and exact `ostree=` reference.
 - The alternate entry is named `davcos-<boot-checksum>-bazzite.conf`; it is not keyed to the unstable `ostree-1` or `ostree-2` numbering. The boot checksum is used for the filename and OSTree link lookup; the deployment checksum is logged separately.
 - The reconciler discovers `/boot/loader/entries` by resolving `/boot/loader`. It skips stale original entries whose OSTree deployment link no longer exists, but fails closed on broken links, ambiguous kernel layouts, or invalid paths.
-- The service runs at boot and is enabled only in the kernel prototype. With two retained deployments (current and rollback), it produces four choices: CachyOS and Bazzite for each deployment. More retained deployments produce two choices each.
+- The boot-time service and the finalization hook are enabled only in the kernel prototype. The boot-time service uses `booted: true`; the finalization hook uses `pending: true`. With two retained deployments (next boot and rollback), the reconciler produces four choices: CachyOS and Bazzite for each deployment. More retained deployments produce two choices each.
 - Before changing BLS files, the script calculates the total size of missing or changed alternate artifacts and checks available space on `/boot`, retaining a 32 MiB reserve. It copies all required kernel/initramfs pairs before publishing any BLS changes. A failed copy can leave an unreferenced artifact, but does not publish an entry pointing to a partial file.
 - The service uses `PrivateMounts=yes`; the script temporarily remounts `/boot` read-write in that private mount namespace and restores its original read-only state before exiting.
 - Leave `bootloader-update.service`, bootupd, shim, and the main GRUB configuration under their existing owners. No `grub2-mkconfig` invocation is used.
