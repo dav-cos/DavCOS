@@ -43,6 +43,7 @@ jobs:
           bash -n build_files/build-kernel-prototype.sh
           bash -n system_files/usr/libexec/davcos/reconcile-kernel-entries
           bash -n system_files/usr/libexec/davcos/reconcile-kernel-entries-after-finalize
+          grep -Fq 'ExecStopPost=/usr/libexec/davcos/reconcile-kernel-entries-after-finalize' system_files/usr/lib/systemd/system/ostree-finalize-staged.service.d/10-davcos-kernel-reconcile.conf
           bash -n system_files/usr/libexec/davcos/davcos-spice-clipboard-bridge
           bash tests/test-spice-clipboard-bridge.sh
           systemd-analyze verify system_files/usr/lib/systemd/system/davcos-kernel-reconcile.service
