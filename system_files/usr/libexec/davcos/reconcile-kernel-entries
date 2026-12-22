@@ -18,10 +18,10 @@ bls_dir="${loader_root}/entries"
 
 # The boot checksum in the running kernel command line identifies the active
 # deployment. It is intentionally distinct from the deployment directory checksum.
-mapfile -t booted_ostree_args < <(tr ' ' '\\n' </proc/cmdline | sed -n 's/^ostree=//p')
+mapfile -t booted_ostree_args < <(tr ' ' '\n' </proc/cmdline | sed -n 's/^ostree=//p')
 [[ "${#booted_ostree_args[@]}" -eq 1 ]] || fail "expected exactly one ostree= argument in /proc/cmdline"
 booted_ostree_arg="${booted_ostree_args[0]}"
-if [[ ! "$booted_ostree_arg" =~ ^/ostree/boot\\.([0-9]+)/([^/]+)/([[:xdigit:]]+)/([0-9]+)$ ]]; then
+if [[ ! "$booted_ostree_arg" =~ ^/ostree/boot\.([0-9]+)/([^/]+)/([[:xdigit:]]+)/([0-9]+)$ ]]; then
     fail "unrecognized active OSTree argument in /proc/cmdline: $booted_ostree_arg"
 fi
 booted_boot_checksum="${BASH_REMATCH[3]}"
