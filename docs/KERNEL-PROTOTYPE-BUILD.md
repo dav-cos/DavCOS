@@ -48,6 +48,8 @@ The image build itself failed before running the script. Consequently:
 
 The corrected workflow must pass the image build, image inspection, and GHCR publication steps before the VM test can proceed. Check the Actions summary for the immutable commit tag; do not use the moving `dev` tag for the first controlled test.
 
+The current workflow also runs `bash -n` against `build-kernel-prototype.sh`, `reconcile-kernel-entries`, `reconcile-kernel-entries-after-finalize`, and the SPICE clipboard bridge before starting the image build. It then executes the clipboard regression test and verifies the relevant systemd units. A syntax-check failure stops the job before signing material is prepared or an image build is attempted.
+
 ## Scope and safety
 
 The prototype remains isolated from `Containerfile` and `Containerfile.nvidia`. It publishes only to `ghcr.io/dav-cos/davcos-kernel-prototype` from the `dev` branch. The production image definitions and `main` branch are not modified by this fix.
