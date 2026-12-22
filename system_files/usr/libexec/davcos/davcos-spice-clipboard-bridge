@@ -1,7 +1,113 @@
 #!/usr/bin/env bash
 set -euo pipefail
 
-# Forward Wayland clipboard changes to the X11 selection consumed by spice-vdagent.
-exec /usr/bin/wl-paste --watch /usr/bin/bash -c '
-    /usr/bin/wl-paste --no-newline | /usr/bin/xclip -selection clipboard -i
-'
+export XDG_RUNTIME_DIR="${XDG_RUNTIME_DIR:-/run/user/$(id -u)}"
+export WAYLAND_DISPLAY="${WAYLAND_DISPLAY:-wayland-0}"
+
+# wl-paste --watch starts one helper process for each clipboard change.
+# This mode serializes updates and avoids writing the same X11 selection back
+# into Wayland, which would otherwise create a clipboard feedback loop.
+if [[ "${1:-}" == "--sync" ]]; then
+    umask 077
+    new_file="$(mktemp "$XDG_RUNTIME_DIR/davcos-clipboard-new.XXXXXX")"
+    current_file="$(mktemp "$XDG_RUNTIME_DIR/davcos-clipboard-current.XXXXXX")"
+    trap 'rm -f "$new_file" "$current_file"' EXIT
+
+    cat > "$new_file"
+
+    exec 9>"$XDG_RUNTIME_DIR/davcos-spice-clipboard.lock"
+    flock -x 9
+
+    if ! xclip -o -selection clipboard > "$current_file" 2>/dev/null; then
+        : > "$current_file"
+    fi
+
+    if cmp -s "$new_file" "$current_file"; then
+        exit 0
+    fi
+
+    xclip -selection clipboard -i "$new_file"
+    printf 'davcos-spice-clipboard: synchronized %s text bytes\n' "$(wc -c < "$new_file")"
+    exit 0
+fi
+
+XWAYLAND_WAIT="${XWAYLAND_WAIT:-60}"
+
+log() {
+    printf 'davcos-spice-clipboard: %s\n' "$*"
+}
+
+err() {
+    printf 'davcos-spice-clipboard: ERROR: %s\n' "$*" >&2
+}
+
+read_xwayland_pairs() {
+    local pid args display auth i
+    for pid in $(pgrep -x Xwayland -u "$(id -u)" 2>/dev/null || true); do
+        mapfile -d '' -t args < "/proc/$pid/cmdline" 2>/dev/null || continue
+        display=""
+        auth=""
+        for ((i = 0; i < ${#args[@]}; i++)); do
+            case "${args[i]}" in
+                -auth)
+                    auth="${args[i + 1]:-}"
+                    ;;
+                :[0-9]*)
+                    if [[ -z "$display" && "${args[i]}" =~ ^:[0-9]+$ ]]; then
+                        display="${args[i]}"
+                    fi
+                    ;;
+            esac
+        done
+        [[ -n "$display" && -n "$auth" ]] && printf '%s\t%s\n' "$display" "$auth"
+    done
+}
+
+pair_works() {
+    DISPLAY="$1" XAUTHORITY="$2" xset q >/dev/null 2>&1
+}
+
+resolve_x11() {
+    local display auth
+
+    while IFS=$'\t' read -r display auth; do
+        [[ -n "$display" && -n "$auth" ]] || continue
+        if pair_works "$display" "$auth"; then
+            export DISPLAY="$display" XAUTHORITY="$auth"
+            return 0
+        fi
+    done < <(read_xwayland_pairs)
+
+    # Fallback for Xwayland implementations with a different process layout.
+    for display in "${DISPLAY:-}" :0 :1 :2 :10; do
+        [[ -n "$display" ]] || continue
+        for auth in "${XAUTHORITY:-}" "$XDG_RUNTIME_DIR"/xauth_* "$HOME/.Xauthority"; do
+            [[ -f "$auth" ]] || continue
+            if pair_works "$display" "$auth"; then
+                export DISPLAY="$display" XAUTHORITY="$auth"
+                return 0
+            fi
+        done
+    done
+
+    return 1
+}
+
+waited=0
+until resolve_x11; do
+    if ((waited >= XWAYLAND_WAIT)); then
+        err "no reachable Xwayland display after ${XWAYLAND_WAIT}s"
+        err "Xwayland processes: $(pgrep -c -x Xwayland 2>/dev/null || echo 0)"
+        exit 1
+    fi
+    if ((waited == 0)); then
+        log "waiting for Xwayland"
+    fi
+    sleep 2
+    waited=$((waited + 2))
+done
+
+log "using DISPLAY=$DISPLAY and XAUTHORITY=$XAUTHORITY"
+log "starting event-driven Wayland-to-X11 clipboard synchronization"
+
+exec wl-paste --type text --watch /usr/bin/bash "$0" --sync
