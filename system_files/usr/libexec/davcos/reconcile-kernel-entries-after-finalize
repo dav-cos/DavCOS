@@ -2,7 +2,7 @@
 set -euo pipefail
 
 log() {
-    printf 'davcos-kernel-finalize-hook: %s\\n' "$*"
+    printf 'davcos-kernel-finalize-hook: %s\n' "$*"
 }
 
 # ExecStopPost also runs after unsuccessful stop/start operations. Only
