@@ -68,9 +68,9 @@ See [installer logging and failure recovery](docs/DAVCOS-IMPLEMENTATION.md#insta
 
 DavCOS includes bidirectional clipboard support for KDE Plasma Wayland guests running under QEMU/KVM with a SPICE channel. The standard SPICE guest agent handles host-to-guest clipboard updates; a user-session bridge forwards guest Wayland clipboard changes to the X11 selection used by `spice-vdagent`. The bridge resolves the active Xwayland display and authority, runs only within the graphical session, and deduplicates clipboard contents to prevent feedback loops.
 
-The bridge is attached to `graphical-session.target` and starts only when `/dev/virtio-ports/com.redhat.spice.0` is present. It therefore remains inactive on physical installations and virtual machines that do not expose the SPICE guest-agent channel. The integration requires a SPICE display/channel in the VM configuration and supports clipboard text.
+The bridge is attached to `graphical-session.target` and starts only when `/dev/virtio-ports/com.redhat.spice.0` is present. It therefore remains inactive on physical installations and virtual machines that do not expose the SPICE guest-agent channel. The integration requires a SPICE display/channel in the VM configuration and supports clipboard text. The event handler serializes updates with `flock`; its `xclip` selection-owner process must close the inherited lock descriptor so that the persistent X11 owner cannot keep the lock held between clipboard events. A regression test checks this descriptor boundary.
 
-See [SPICE clipboard integration](docs/DAVCOS-IMPLEMENTATION.md#spice-clipboard-integration) for details.
+See [SPICE clipboard integration](docs/CLIPBOARD-INTEGRATION.md) for the architecture, troubleshooting, and regression-test details.
 
 ## Secure Boot
 
