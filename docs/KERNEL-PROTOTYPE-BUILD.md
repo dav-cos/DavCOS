@@ -1,5 +1,13 @@
 # CachyOS kernel prototype build notes
 
+## Manual build trigger from the default branch
+
+The prototype build workflow is maintained on `dev` and already exposes GitHub Actions' `workflow_dispatch` event. A small dispatch-only workflow may be kept on the repository's default branch (`main`) so maintainers can start the build from the Actions page without changing branches.
+
+The default-branch stub must call the Actions workflow-dispatch endpoint for `.github/workflows/build-kernel-prototype.yml` and explicitly set `ref=dev`. It needs the `actions: write` permission for its `GITHUB_TOKEN`. A `repository_dispatch` event is not suitable for this purpose: GitHub evaluates that event against the default branch, so it does not reliably select the `dev` workflow revision.
+
+The target workflow's existing `workflow_dispatch` trigger is sufficient; no additional event type is needed. The build job remains guarded by `github.ref == 'refs/heads/dev'` and continues to publish only the isolated prototype image.
+
 ## Build-script execution
 
 The first CI attempt for the bootable prototype (workflow run [50143092174](https://github.com/dav-cos/DavCOS/actions/runs/50143092174)) stopped at the Containerfile build-script invocation, before the kernel package installation stage.
