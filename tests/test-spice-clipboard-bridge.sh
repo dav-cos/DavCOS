@@ -21,6 +21,10 @@ if [[ "${1:-}" == "-o" ]]; then
     exit 0
 fi
 if [[ "${1:-}" == "-selection" && "${2:-}" == "clipboard" && "${3:-}" == "-i" && -f "${4:-}" ]]; then
+    if [[ -e "/proc/$/fd/9" ]]; then
+        echo "xclip inherited the clipboard flock descriptor" >&2
+        exit 3
+    fi
     cat "$4" > "$FAKE_CLIPBOARD"
     printf 'write\n' >> "$FAKE_LOG"
     exit 0
