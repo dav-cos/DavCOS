@@ -65,6 +65,7 @@ The implementation consists of:
 - `system_files/usr/libexec/davcos/davcos-spice-clipboard-bridge`: discovers the active Xwayland display and its matching Xauthority file, waits for Xwayland to become reachable, then watches text clipboard changes with `wl-paste --watch` and forwards them to X11 using `xclip`. Each update is serialized and compared byte-for-byte with the current X11 selection before writing, preventing the compositor's X11-to-Wayland reflection from creating a feedback loop.
 - `system_files/usr/lib/systemd/user/davcos-spice-clipboard.service`: runs the bridge in the logged-in user's graphical session.
 - `build_files/build.sh`: enables the user service through `/etc/systemd/user/graphical-session.target.wants/`.
+- `tests/test-spice-clipboard-bridge.sh`: exercises the bridge's synchronization helper with a mocked X11 clipboard, checking duplicate suppression, exact text preservation (including trailing newlines), and feedback-loop prevention.
 
 The user service is attached to `graphical-session.target` with `PartOf=graphical-session.target`, so it starts and stops with the desktop session rather than the lifetime of the user manager. It has a `ConditionPathExists=/dev/virtio-ports/com.redhat.spice.0` guard; systemd skips it when the SPICE guest-agent virtio-serial port is absent. This keeps the bridge dormant on physical systems and on VMs without the required SPICE channel.
 
