@@ -85,7 +85,7 @@ This is a candidate, not an implemented or validated hook. Before adopting it, a
 4. The hook remains safe when the service stops without a newly staged deployment, during shutdown/restart, and when finalization fails.
 5. The additional work completes within the service's shutdown budget and cannot prevent a safe reboot.
 
-ExecStopPost is not sufficient by itself and is not installed. The prototype instead implements a boot-time reconciliation service for first installation, recovery, and rollback to a deployment whose alternate entry was never generated. Its private mount namespace and `/boot` write/restore behavior still require VM validation; the normal host mount must remain read-only.
+ExecStopPost is not sufficient by itself and is not installed. The prototype instead implements a boot-time reconciliation service for first installation, recovery, and rollback to a deployment whose alternate entry was never generated. Its private mount namespace and `/boot` write/restore behavior have been validated in the installed VM; the host mount remains read-only after service completion.
 
 ### Revised lifecycle design
 
@@ -192,7 +192,7 @@ Do not implement automatic cleanup until the retention and rollback behavior has
 
 1. **Inspect an installed Bazzite/DavCOS system.** Completed for the UEFI prototype VM; actual EFI, `/boot`, GRUB, BLS, OSTree, and kernel artifact layout has been recorded.
 2. **Validate a manual alternate-kernel entry.** Completed in the disposable VM; the Bazzite kernel successfully booted the same OSTree deployment as CachyOS.
-3. **Implement boot-time reconciliation.** Added to the prototype image. It enumerates retained original BLS entries, resolves each OSTree deployment link, generates the alternate entry for each deployment, and assigns versioned titles. Multi-deployment behavior has passed synthetic filesystem tests; installed-VM validation is pending.
+3. **Implement boot-time reconciliation.** Added to the prototype image. It enumerates retained original BLS entries, resolves each OSTree deployment link, generates the alternate entry for each deployment, and assigns versioned titles. Multi-deployment behavior has passed synthetic filesystem tests and all four current/rollback × CachyOS/Bazzite boot paths have been validated in the installed VM.
 4. **Validate Secure Boot.** Confirm shim/GRUB accepts the DavCOS-signed alternate kernel and that the kernel loads the expected initramfs.
 5. **Validate deployment operations.** Test update, reboot, rollback, deployment pinning/removal, and bootloader updates. Confirm both kernel choices remain correct for every retained deployment.
 6. **Implement `davcos-kernel`.** Package the validated entry-generation, selection, and reconciliation logic with explicit failure handling and diagnostics.
@@ -211,4 +211,4 @@ Do not implement automatic cleanup until the retention and rollback behavior has
 
 ## Current next action
 
-Build the updated prototype from `dev`, install it in the disposable UEFI/Secure Boot VM, and validate the automatic reconciliation service. Confirm both versioned menu entries, boot the Bazzite fallback, and verify that `/boot` is read-only again in the host namespace. Then test update, rollback, and deployment pruning. Do not implement stale-entry cleanup or integrate the component into production until those tests pass.
+The four current/rollback × CachyOS/Bazzite boot paths and `/boot` read-only restoration have been validated in the disposable UEFI/Secure Boot VM. The next boot-lifecycle tests are deployment update, rollback, and pruning. Do not implement stale-entry cleanup or integrate the component into production until those tests pass.
