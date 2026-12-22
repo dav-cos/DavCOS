@@ -6,3 +6,4 @@ btrfs-progs
 spice-vdagent
 wl-clipboard
 xclip
+xset
