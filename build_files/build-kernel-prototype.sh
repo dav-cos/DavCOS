@@ -24,7 +24,7 @@ if [[ "$BASE_KERNEL_COUNT" -ne 1 ]]; then
 fi
 echo "Bazzite fallback kernel: $BASE_KERNEL_RELEASE"
 
-dnf5 -y install dnf5-plugins sbsigntools dracut policycoreutils
+dnf5 -y install dnf5-plugins sbsigntools dracut policycoreutils jq util-linux-core
 setsebool -P domain_kernel_load_modules on
 
 # Bazzite exposes /root as a symlink to /var/roothome. Dracut's kernel RPM
@@ -115,6 +115,16 @@ dnf5 clean all
 # Enable the deployment-aware BLS reconciler only in the kernel prototype.
 RECONCILE_SCRIPT="/usr/libexec/davcos/reconcile-kernel-entries"
 RECONCILE_UNIT="/usr/lib/systemd/system/davcos-kernel-reconcile.service"
+FINALIZE_HOOK="/usr/libexec/davcos/reconcile-kernel-entries-after-finalize"
+FINALIZE_DROPIN="/usr/lib/systemd/system/ostree-finalize-staged.service.d/10-davcos-kernel-reconcile.conf"
+[[ -s "$FINALIZE_HOOK" ]] || {
+    echo "Missing staged-deployment reconciliation hook." >&2
+    exit 1
+}
+[[ -s "$FINALIZE_DROPIN" ]] || {
+    echo "Missing OSTree finalization drop-in." >&2
+    exit 1
+}
 [[ -s "$RECONCILE_SCRIPT" ]] || {
     echo "Missing DavCOS kernel reconciliation script." >&2
     exit 1
@@ -126,6 +136,9 @@ RECONCILE_UNIT="/usr/lib/systemd/system/davcos-kernel-reconcile.service"
 install -d -m 0755 /etc/systemd/system/multi-user.target.wants
 ln -sfn "$RECONCILE_UNIT" \
     /etc/systemd/system/multi-user.target.wants/davcos-kernel-reconcile.service
+
+# The additive ExecStopPost hook prepares BLS entries after OSTree has
+# finalized a staged deployment, before the next GRUB menu is displayed.
 
 CANONICAL_KERNELS="$(find /usr/lib/modules -mindepth 2 -maxdepth 2 -type f -name vmlinuz -print)"
 CANONICAL_COUNT="$(printf '%s\n' "$CANONICAL_KERNELS" | sed '/^$/d' | wc -l)"
