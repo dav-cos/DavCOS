@@ -32,15 +32,34 @@ jq -e '.deployments | type == "array"' <<<"$status_json" >/dev/null || \
 
 mapfile -t status_records < <(jq -r '
     .deployments[] |
-    [.stateroot, .checksum, (.serial | tostring), (.booted | tostring), (.pending | tostring)] |
-    @tsv
+    [.stateroot, .checksum, (.serial | tostring), ((.booted == true) | tostring), ((.pending == true) | tostring)] |
+    join("|")
 ' <<<"$status_json")
 (("${#status_records[@]}" > 0)) || fail "OSTree reports no deployments"
 
 declare -A known_deployments=()
 primary_records=()
 for record in "${status_records[@]}"; do
-    IFS=
+    IFS='|' read -r record_stateroot record_checksum record_serial record_booted record_pending <<<"$record"
+    [[ -n "$record_stateroot" && "$record_checksum" =~ ^[[:xdigit:]]{64}$ && "$record_serial" =~ ^[0-9]+$ ]] || \
+        fail "invalid deployment record returned by OSTree"
+    deployment_key="$record_stateroot/$record_checksum.$record_serial"
+    [[ -z "${known_deployments[$deployment_key]:-}" ]] || fail "duplicate deployment record: $deployment_key"
+    known_deployments[$deployment_key]=1
+    if [[ "$selector" == "pending" && "$record_pending" == "true" ]] || \
+       [[ "$selector" == "booted" && "$record_booted" == "true" ]]; then
+        primary_records+=("$deployment_key")
+    fi
+done
+
+if [[ "$selector" == "pending" && "${#primary_records[@]}" -eq 0 ]]; then
+    log "no pending deployment; staged-deployment reconciliation is not needed"
+    exit 0
+fi
+[[ "${#primary_records[@]}" -eq 1 ]] || \
+    fail "expected exactly one $selector deployment in OSTree status; found ${#primary_records[@]}"
+primary_deployment_key="${primary_records[0]}"
+
 entries=()
 entry_options_lines=()
 entry_boot_checksums=()
