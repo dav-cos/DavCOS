@@ -33,16 +33,16 @@ export PATH="$tmpdir/bin:$PATH"
 
 # An unchanged clipboard must not be written back to X11.
 printf 'same text\n' > "$FAKE_CLIPBOARD"
-printf 'same text\n' | "$bridge" --sync
+printf 'same text\n' | bash "$bridge" --sync
 [[ ! -s "$FAKE_LOG" ]] || { echo "Duplicate clipboard content was written" >&2; exit 1; }
 
 # A changed clipboard must be forwarded exactly, including trailing newlines.
-printf 'new text\n\n' | "$bridge" --sync
+printf 'new text\n\n' | bash "$bridge" --sync
 printf 'new text\n\n' | cmp - "$FAKE_CLIPBOARD"
 [[ "$(wc -l < "$FAKE_LOG")" -eq 1 ]] || { echo "Expected exactly one clipboard write" >&2; exit 1; }
 
 # The reflected Wayland event must be deduplicated.
-printf 'new text\n\n' | "$bridge" --sync
+printf 'new text\n\n' | bash "$bridge" --sync
 [[ "$(wc -l < "$FAKE_LOG")" -eq 1 ]] || { echo "Reflected clipboard content caused a feedback write" >&2; exit 1; }
 
 echo "PASS: clipboard deduplication, exact text preservation, and feedback-loop prevention"
