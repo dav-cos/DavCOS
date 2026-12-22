@@ -286,7 +286,7 @@ This remains a boot-time service. A newly deployed image is reconciled on its fi
 
 The production `Containerfile` and `Containerfile.nvidia` have not yet been changed to install CachyOS. The standard image still uses the Bazzite DX kernel. The NVIDIA image still imports the matching Universal Blue AKMODS payload. The alternate-kernel BLS reconciler is enabled only in the separate prototype image.
 
-The next implementation stage is to validate the automatic reconciler in the prototype VM, including Secure Boot, host `/boot` mount state, deployment update, rollback, and pruning. Only after these tests pass should the CachyOS kernel and RPM Fusion NVIDIA build be integrated into the production images.
+The four current/rollback × CachyOS/Bazzite boot paths and restoration of `/boot` to read-only have now been manually validated in the prototype VM. Deployment update, rollback after an update, and pruning remain to be tested before stale-entry cleanup is designed. Only after the lifecycle tests pass should the CachyOS kernel and RPM Fusion NVIDIA build be integrated into the production images.
 
 
 ## Bootable CachyOS kernel prototype
