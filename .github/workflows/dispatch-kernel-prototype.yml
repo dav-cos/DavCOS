@@ -1,0 +1,27 @@
+
+name: Manually trigger CachyOS kernel prototype build
+
+on:
+  workflow_dispatch:
+
+permissions:
+  contents: write
+
+jobs:
+  dispatch:
+    name: Dispatch build to dev
+    runs-on: ubuntu-latest
+
+    steps:
+      - name: Trigger prototype build on dev
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+        run: |
+          set -euo pipefail
+
+          gh api \
+            --method POST \
+            repos/${GITHUB_REPOSITORY}/dispatches \
+            --field event_type=build-kernel-prototype
+
+          echo "Build event dispatched to the dev branch."
