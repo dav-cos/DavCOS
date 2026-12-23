@@ -124,3 +124,13 @@ After installing the updated immutable prototype image in a disposable UEFI/Secu
 10. Confirm `findmnt /boot` still reports read-only in the host namespace, reboot, and verify that the new deployment and both kernel choices boot correctly. Test rollback afterwards.
 
 Do not test automatic stale-entry cleanup yet. The service deliberately leaves stale DavCOS entries and artifacts untouched until OSTree retention and pruning behavior has been validated.
+
+## Finalization hook CI assertion
+
+The workflow validates the exact OSTree drop-in command:
+
+```ini
+ExecStopPost=-/usr/bin/bash /usr/libexec/davcos/reconcile-kernel-entries-after-finalize
+```
+
+The assertion intentionally includes both the explicit Bash interpreter, required to avoid the observed systemd `203/EXEC` failure, and the leading `-`, which makes this optional post-stop hook best-effort. A previous assertion checked the obsolete direct-execution form and caused the validation job to fail even though the installed drop-in was correct. Keep the workflow assertion synchronized with this exact command whenever the hook changes.
