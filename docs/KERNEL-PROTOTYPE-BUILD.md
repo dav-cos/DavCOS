@@ -32,6 +32,20 @@ RUN --mount=type=bind,from=ctx,source=/,target=/ctx \
 
 This changes only how the existing build script is launched. It does not change the kernel package selection, Secure Boot signing procedure, initramfs generation, or production images.
 
+## Runtime helper executable permissions
+
+Every regular file installed from `system_files/usr/libexec/davcos/` is a runtime helper and must be committed with Git mode `100755`. In particular, systemd invokes `reconcile-kernel-entries-after-finalize` directly through `ExecStopPost`; a correct shebang and valid Bash syntax do not compensate for a missing executable bit. If the file is committed as `100644`, systemd reports `Unable to locate executable ...: Permission denied` and the BLS reconciliation hook never starts.
+
+The prototype workflow checks the executable bit of every regular file in this directory after checkout and fails with the offending path if any helper is not executable. It also runs `bash -n` on each helper, so permission and syntax regressions are caught before signing material is prepared or the image is built. To repair the Git mode locally, use:
+
+```bash
+chmod +x system_files/usr/libexec/davcos/*
+git diff --summary
+git ls-files --stage system_files/usr/libexec/davcos/
+```
+
+The expected Git mode for each helper is `100755`. Keep the Containerfile's explicit Bash invocation for scripts copied through the scratch build-context stage; that build-time workaround is separate from the executable permissions required by installed runtime helpers.
+
 ## Validation status
 
 The failed run completed the following preliminary checks successfully:
