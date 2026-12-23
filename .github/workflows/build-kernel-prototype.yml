@@ -61,7 +61,7 @@ jobs:
 
           grep -Fqx 'ExecStopPost=-/usr/bin/bash /usr/libexec/davcos/reconcile-kernel-entries-after-finalize' system_files/usr/lib/systemd/system/ostree-finalize-staged.service.d/10-davcos-kernel-reconcile.conf
           grep -Fqx 'if [[ "${SERVICE_RESULT:-}" != "success" ]]; then' system_files/usr/libexec/davcos/reconcile-kernel-entries-after-finalize
-          grep -Fqx '    if [[ "$record_pending" == "true" ]]; then' system_files/usr/libexec/davcos/reconcile-kernel-entries
+          grep -Fqx '    [[ "$record_pending" != "true" ]] || pending_records+=("$deployment_key")' system_files/usr/libexec/davcos/reconcile-kernel-entries
           grep -Fqx '    [[ "$record_index" != "0" ]] || index_zero_records+=("$deployment_key")' system_files/usr/libexec/davcos/reconcile-kernel-entries
           grep -Fqx '    alternate_bls="$bls_dir/${original_bls_name}z-bazzite.conf"' system_files/usr/libexec/davcos/reconcile-kernel-entries
           ! grep -Eq -- '--booted|--pending' system_files/usr/libexec/davcos/reconcile-kernel-entries system_files/usr/libexec/davcos/reconcile-kernel-entries-after-finalize
