@@ -16,49 +16,48 @@ bls_dir="${loader_root}/entries"
 [[ -d "$bls_dir" ]] || fail "BLS entries directory not found: $bls_dir"
 [[ -d /sysroot/ostree ]] || fail "OSTree metadata is unavailable under /sysroot"
 
-# OSTree's deployment metadata is authoritative for deployment roles. The
-# boot checksum in a BLS ostree= argument is deliberately not used as a
+# "Current" always means the newest deployment in OSTree's boot order.
+# A manually selected rollback must not become Current just because it is booted.
+# Prefer the pending deployment during an update; otherwise use deployment index 0.
+# The boot checksum in a BLS ostree= argument is deliberately not used as a
 # deployment checksum; each BLS link is resolved to its deployment directory.
-mode="${1:---booted}"
-case "$mode" in
-    --booted) selector="booted" ;;
-    --pending) selector="pending" ;;
-    *) fail "usage: $0 [--booted|--pending]" ;;
-esac
+(($# == 0)) || fail "this reconciler does not accept arguments"
 
 status_json="$(ostree admin status --json)" || fail "cannot read OSTree deployment status"
-jq -e '.deployments | type == "array"' <<<"$status_json" >/dev/null || \
-    fail "OSTree status JSON has no deployments array"
+jq -e '.deployments | type == "array" and length > 0' <<<"$status_json" >/dev/null || \
+    fail "OSTree status JSON has no deployments"
 
 mapfile -t status_records < <(jq -r '
     .deployments[] |
-    [.stateroot, .checksum, (.serial | tostring), ((.booted == true) | tostring), ((.pending == true) | tostring)] |
+    [.stateroot, .checksum, (.serial | tostring), (.index | tostring), ((.pending == true) | tostring)] |
     join("|")
 ' <<<"$status_json")
 (("${#status_records[@]}" > 0)) || fail "OSTree reports no deployments"
 
 declare -A known_deployments=()
-primary_records=()
+pending_records=()
+index_zero_records=()
 for record in "${status_records[@]}"; do
-    IFS='|' read -r record_stateroot record_checksum record_serial record_booted record_pending <<<"$record"
-    [[ -n "$record_stateroot" && "$record_checksum" =~ ^[[:xdigit:]]{64}$ && "$record_serial" =~ ^[0-9]+$ ]] || \
+    IFS='|' read -r record_stateroot record_checksum record_serial record_index record_pending <<<"$record"
+    [[ -n "$record_stateroot" && "$record_checksum" =~ ^[[:xdigit:]]{64}$ && \
+       "$record_serial" =~ ^[0-9]+$ && "$record_index" =~ ^[0-9]+$ ]] || \
         fail "invalid deployment record returned by OSTree"
     deployment_key="$record_stateroot/$record_checksum.$record_serial"
     [[ -z "${known_deployments[$deployment_key]:-}" ]] || fail "duplicate deployment record: $deployment_key"
     known_deployments[$deployment_key]=1
-    if [[ "$selector" == "pending" && "$record_pending" == "true" ]] || \
-       [[ "$selector" == "booted" && "$record_booted" == "true" ]]; then
-        primary_records+=("$deployment_key")
-    fi
+    [[ "$record_pending" != "true" ]] || pending_records+=("$deployment_key")
+    [[ "$record_index" != "0" ]] || index_zero_records+=("$deployment_key")
 done
 
-if [[ "$selector" == "pending" && "${#primary_records[@]}" -eq 0 ]]; then
-    log "no pending deployment; staged-deployment reconciliation is not needed"
-    exit 0
+if (("${#pending_records[@]}" > 1)); then
+    fail "OSTree reports more than one pending deployment"
+elif (("${#pending_records[@]}" == 1)); then
+    primary_deployment_key="${pending_records[0]}"
+else
+    [[ "${#index_zero_records[@]}" -eq 1 ]] || \
+        fail "expected exactly one deployment at OSTree index 0; found ${#index_zero_records[@]}"
+    primary_deployment_key="${index_zero_records[0]}"
 fi
-[[ "${#primary_records[@]}" -eq 1 ]] || \
-    fail "expected exactly one $selector deployment in OSTree status; found ${#primary_records[@]}"
-primary_deployment_key="${primary_records[0]}"
 
 entries=()
 entry_options_lines=()
@@ -183,7 +182,12 @@ for entry in "$bls_dir"/*.conf; do
 
     alternate_kernel_target="$boot_artifact_dir/vmlinuz-$alternate_release"
     alternate_initramfs_target="$boot_artifact_dir/initramfs-$alternate_release.img"
-    alternate_bls="$bls_dir/davcos-$boot_checksum-bazzite.conf"
+    original_bls_name="$(basename "$entry" .conf)"
+    # Fedora's GRUB blscfg orders entries by BLS filename. The "z" suffix
+    # places Bazzite after its matching CachyOS entry but before the next
+    # OSTree deployment index (e.g. ostree-1, ostree-1z, ostree-2, ostree-2z).
+    alternate_bls="$bls_dir/${original_bls_name}z-bazzite.conf"
+    legacy_alternate_bls="$bls_dir/davcos-$boot_checksum-bazzite.conf"
 
     entries+=("$entry")
     entry_options_lines+=("$entry_options")
@@ -202,6 +206,7 @@ for entry in "$bls_dir"/*.conf; do
     fi
     entry_alternate_releases+=("$alternate_release")
     entry_alternate_bls_files+=("$alternate_bls")
+    entry_legacy_alternate_bls_files+=("$legacy_alternate_bls")
 done
 
 [[ "${#entries[@]}" -gt 0 ]] || fail "no retained OSTree BLS deployments were found"
@@ -289,6 +294,13 @@ initrd ${entry_alternate_initramfs_targets[$index]}
 BLS
     chmod 0644 "$temporary_bls"
     mv -f "$temporary_bls" "$alternate_bls"
+
+    # Remove only this deployment's previous DavCOS-generated BLS filename.
+    # This is a one-time naming migration, not stale-deployment cleanup.
+    legacy_alternate_bls="${entry_legacy_alternate_bls_files[$index]}"
+    if [[ "$legacy_alternate_bls" != "$alternate_bls" && -f "$legacy_alternate_bls" ]]; then
+        rm -f -- "$legacy_alternate_bls"
+    fi
 
     parent_entry="${entries[$index]}"
     temporary_parent="$(mktemp "$bls_dir/.davcos-title.XXXXXX")"
