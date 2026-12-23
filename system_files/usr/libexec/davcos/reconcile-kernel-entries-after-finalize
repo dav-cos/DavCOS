@@ -5,10 +5,12 @@ log() {
     printf 'davcos-kernel-finalize-hook: %s\n' "$*"
 }
 
-# ExecStopPost also runs after unsuccessful stop/start operations. Only
-# reconcile when ostree-finalize-staged.service completed ExecStop cleanly.
-if [[ "${SERVICE_RESULT:-}" != "success" || "${EXIT_CODE:-}" != "exited" || "${EXIT_STATUS:-}" != "0" ]]; then
-    log "skipping reconciliation because OSTree finalization did not succeed (SERVICE_RESULT=${SERVICE_RESULT:-unset}, EXIT_CODE=${EXIT_CODE:-unset}, EXIT_STATUS=${EXIT_STATUS:-unset})"
+# ExecStopPost also runs after unsuccessful stop/start operations. For this
+# RemainAfterExit oneshot unit, systemd reports the aggregate result through
+# SERVICE_RESULT; EXIT_CODE and EXIT_STATUS may legitimately be unset because
+# the unit has no main process.
+if [[ "${SERVICE_RESULT:-}" != "success" ]]; then
+    log "skipping reconciliation because OSTree finalization did not succeed (SERVICE_RESULT=${SERVICE_RESULT:-unset})"
     exit 0
 fi
 
