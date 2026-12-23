@@ -38,13 +38,28 @@ jobs:
       - name: Maximize build space
         uses: ublue-os/remove-unwanted-software@695eb75bc387dbcd9685a8e72d23439d8686cba6
 
-      - name: Validate build script syntax
+      - name: Validate build scripts and runtime helper permissions
+        shell: bash
         run: |
+          set -euo pipefail
+
           bash -n build_files/build-kernel-prototype.sh
-          bash -n system_files/usr/libexec/davcos/reconcile-kernel-entries
-          bash -n system_files/usr/libexec/davcos/reconcile-kernel-entries-after-finalize
+
+          mapfile -d '' -t libexec_scripts < <(find system_files/usr/libexec/davcos -type f -print0)
+          if (( ${#libexec_scripts[@]} == 0 )); then
+            echo "::error::No DavCOS libexec scripts were found."
+            exit 1
+          fi
+
+          for script in "${libexec_scripts[@]}"; do
+            if [[ ! -x "${script}" ]]; then
+              echo "::error file=${script}::DavCOS libexec script is missing its executable bit."
+              exit 1
+            fi
+            bash -n "${script}"
+          done
+
           grep -Fq 'ExecStopPost=/usr/libexec/davcos/reconcile-kernel-entries-after-finalize' system_files/usr/lib/systemd/system/ostree-finalize-staged.service.d/10-davcos-kernel-reconcile.conf
-          bash -n system_files/usr/libexec/davcos/davcos-spice-clipboard-bridge
           bash tests/test-spice-clipboard-bridge.sh
           systemd-analyze verify system_files/usr/lib/systemd/system/davcos-kernel-reconcile.service
           systemd-analyze --user verify system_files/usr/lib/systemd/user/davcos-spice-clipboard.service
