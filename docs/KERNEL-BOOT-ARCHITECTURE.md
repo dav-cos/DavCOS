@@ -22,6 +22,8 @@ The production image definitions remain deliberately unchanged:
 
 The earlier isolated test-only Containerfiles, scripts, and workflows were removed after their successful validation runs. A new bootable prototype is defined by `Containerfile.kernel-prototype`, `build_files/build-kernel-prototype.sh`, `.github/workflows/build-kernel-prototype.yml`, `system_files/usr/libexec/davcos/reconcile-kernel-entries`, and `system_files/usr/lib/systemd/system/davcos-kernel-reconcile.service`. It builds only from `dev` and publishes to the separate `davcos-kernel-prototype` image name. The boot-time reconciler and the additive OSTree finalization hook are enabled only in this prototype. Their purpose and limits are documented in [DAVCOS-IMPLEMENTATION.md](DAVCOS-IMPLEMENTATION.md).
 
+All regular runtime helpers under `system_files/usr/libexec/davcos/` must retain Git mode `100755`. The OSTree `ExecStopPost` hook is launched directly by systemd, so a helper committed without its executable bit fails before its shebang or script body can run. The prototype workflow checks every file in this directory for executable permissions and runs Bash syntax validation on each helper before the image build.
+
 ## Validated image-side kernel layout
 
 The isolated test established the following constraints:
