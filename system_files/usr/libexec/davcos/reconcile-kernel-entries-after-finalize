@@ -17,7 +17,7 @@ fi
 # Isolate /boot mount changes from the host namespace. The reconciler itself
 # restores the original read-only state before exiting.
 if /usr/bin/unshare --mount --propagation private \
-    /usr/bin/bash /usr/libexec/davcos/reconcile-kernel-entries --pending; then
+    /usr/bin/bash /usr/libexec/davcos/reconcile-kernel-entries; then
     exit 0
 else
     status=$?
