@@ -35,6 +35,8 @@ mapfile -t status_records < <(jq -r '
 (("${#status_records[@]}" > 0)) || fail "OSTree reports no deployments"
 
 declare -A known_deployments=()
+declare -A seen_pending_records=()
+declare -A seen_index_zero_records=()
 pending_records=()
 index_zero_records=()
 for record in "${status_records[@]}"; do
@@ -43,10 +45,19 @@ for record in "${status_records[@]}"; do
        "$record_serial" =~ ^[0-9]+$ && "$record_index" =~ ^[0-9]+$ ]] || \
         fail "invalid deployment record returned by OSTree"
     deployment_key="$record_stateroot/$record_checksum.$record_serial"
-    [[ -z "${known_deployments[$deployment_key]:-}" ]] || fail "duplicate deployment record: $deployment_key"
+
+    # OSTree can report the same deployment identity more than once (for
+    # example, at different deployment indices). Deduplicate by identity while
+    # preserving any pending/index-0 role associated with that identity.
     known_deployments[$deployment_key]=1
-    [[ "$record_pending" != "true" ]] || pending_records+=("$deployment_key")
-    [[ "$record_index" != "0" ]] || index_zero_records+=("$deployment_key")
+    if [[ "$record_pending" == "true" && -z "${seen_pending_records[$deployment_key]:-}" ]]; then
+        pending_records+=("$deployment_key")
+        seen_pending_records[$deployment_key]=1
+    fi
+    if [[ "$record_index" == "0" && -z "${seen_index_zero_records[$deployment_key]:-}" ]]; then
+        index_zero_records+=("$deployment_key")
+        seen_index_zero_records[$deployment_key]=1
+    fi
 done
 
 if (("${#pending_records[@]}" > 1)); then
