@@ -65,6 +65,42 @@ jobs:
           grep -Fqx '    if [[ "$record_index" == "0" && -z "${seen_index_zero_records[$deployment_key]:-}" ]]; then' system_files/usr/libexec/davcos/reconcile-kernel-entries
           grep -Fq 'known_deployments[$deployment_key]=1' system_files/usr/libexec/davcos/reconcile-kernel-entries
           grep -Fqx '    alternate_bls="$bls_dir/${original_bls_name}z-bazzite.conf"' system_files/usr/libexec/davcos/reconcile-kernel-entries
+
+          # Regression fixture: OSTree can repeat deployment identities at
+          # different indices. They must not be treated as conflicting deployments.
+          fixture_status="$(cat <<'JSON'
+          {
+            "deployments": [
+              {"stateroot":"default","checksum":"1f8a2fbb18a09cdbcbfb047a7bcbd6ce52198c85fb67dc22e89c6f319406229a","serial":0,"index":0,"pending":true},
+              {"stateroot":"default","checksum":"6aa6f3fffe7cd4135943ff525753238d8646f339f901fb7c38f24a7c6b2358fc","serial":0,"index":1,"pending":false},
+              {"stateroot":"default","checksum":"6aa6f3fffe7cd4135943ff525753238d8646f339f901fb7c38f24a7c6b2358fc","serial":0,"index":2,"pending":false},
+              {"stateroot":"default","checksum":"1f8a2fbb18a09cdbcbfb047a7bcbd6ce52198c85fb67dc22e89c6f319406229a","serial":0,"index":3,"pending":false}
+            ]
+          }
+          JSON
+          )"
+          mapfile -t fixture_records < <(jq -r '.deployments[] | [.stateroot, .checksum, (.serial|tostring), (.index|tostring), ((.pending == true)|tostring)] | join("|")' <<<"$fixture_status")
+          declare -A fixture_known=() fixture_pending_seen=() fixture_index_zero_seen=()
+          fixture_pending=()
+          fixture_index_zero=()
+          for record in "${fixture_records[@]}"; do
+            IFS='|' read -r stateroot checksum serial index pending <<<"$record"
+            key="$stateroot/$checksum.$serial"
+            fixture_known[$key]=1
+            if [[ "$pending" == "true" && -z "${fixture_pending_seen[$key]:-}" ]]; then
+              fixture_pending+=("$key")
+              fixture_pending_seen[$key]=1
+            fi
+            if [[ "$index" == "0" && -z "${fixture_index_zero_seen[$key]:-}" ]]; then
+              fixture_index_zero+=("$key")
+              fixture_index_zero_seen[$key]=1
+            fi
+          done
+          [[ "${#fixture_known[@]}" -eq 2 ]]
+          [[ "${#fixture_pending[@]}" -eq 1 ]]
+          [[ "${fixture_pending[0]}" == "default/1f8a2fbb18a09cdbcbfb047a7bcbd6ce52198c85fb67dc22e89c6f319406229a.0" ]]
+          [[ "${#fixture_index_zero[@]}" -eq 1 ]]
+          [[ "${fixture_index_zero[0]}" == "${fixture_pending[0]}" ]]
           ! grep -Eq -- '--booted|--pending' system_files/usr/libexec/davcos/reconcile-kernel-entries system_files/usr/libexec/davcos/reconcile-kernel-entries-after-finalize
           bash tests/test-spice-clipboard-bridge.sh
           systemd-analyze verify system_files/usr/lib/systemd/system/davcos-kernel-reconcile.service
