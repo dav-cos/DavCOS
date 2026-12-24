@@ -64,6 +64,12 @@ jobs:
           grep -Fqx '    if [[ "$record_pending" == "true" && -z "${seen_pending_records[$deployment_key]:-}" ]]; then' system_files/usr/libexec/davcos/reconcile-kernel-entries
           grep -Fqx '    if [[ "$record_index" == "0" && -z "${seen_index_zero_records[$deployment_key]:-}" ]]; then' system_files/usr/libexec/davcos/reconcile-kernel-entries
           grep -Fq 'known_deployments[$deployment_key]=1' system_files/usr/libexec/davcos/reconcile-kernel-entries
+          grep -Fq 'deployment_entry_indices=()' system_files/usr/libexec/davcos/reconcile-kernel-entries
+          grep -Fq 'deployment_entry_serial_matches=()' system_files/usr/libexec/davcos/reconcile-kernel-entries
+          grep -Fq 'current_serial_match=0' system_files/usr/libexec/davcos/reconcile-kernel-entries
+          grep -Fq 'deployment_entry_serial_matches[$deployment_key]="$current_serial_match"' system_files/usr/libexec/davcos/reconcile-kernel-entries
+          ! grep -Fq 'seen_boot_checksums' system_files/usr/libexec/davcos/reconcile-kernel-entries
+          ! grep -Fq 'deployment serial mismatch' system_files/usr/libexec/davcos/reconcile-kernel-entries
           grep -Fqx '    alternate_bls="$bls_dir/${original_bls_name}z-bazzite.conf"' system_files/usr/libexec/davcos/reconcile-kernel-entries
 
           # Regression fixture: OSTree can repeat deployment identities at
@@ -101,6 +107,40 @@ jobs:
           [[ "${fixture_pending[0]}" == "default/1f8a2fbb18a09cdbcbfb047a7bcbd6ce52198c85fb67dc22e89c6f319406229a.0" ]]
           [[ "${#fixture_index_zero[@]}" -eq 1 ]]
           [[ "${fixture_index_zero[0]}" == "${fixture_pending[0]}" ]]
+          # Regression fixture: different OSTree boot-link serials can resolve
+          # to the same deployment directory. Prefer the matching serial and
+          # emit only one entry for the resolved deployment.
+          declare -A fixture_entry_indices=() fixture_entry_serial_matches=()
+          fixture_entry_count=0
+          fixture_selected_entry=""
+          for fixture_pair in "ostree-1.conf|1|0" "ostree-2.conf|0|0"; do
+            IFS='|' read -r fixture_entry fixture_link_serial fixture_deployment_serial <<<"$fixture_pair"
+            fixture_key="default/6aa6f3fffe7cd4135943ff525753238d8646f339f901fb7c38f24a7c6b2358fc.${fixture_deployment_serial}"
+            fixture_duplicate_index="${fixture_entry_indices[$fixture_key]:-}"
+            fixture_replace=0
+            fixture_current_match=0
+            [[ "$fixture_link_serial" == "$fixture_deployment_serial" ]] && fixture_current_match=1
+            if [[ -n "$fixture_duplicate_index" ]]; then
+              fixture_previous_match="${fixture_entry_serial_matches[$fixture_key]}"
+              if (( fixture_previous_match == 1 || fixture_current_match == 0 )); then
+                continue
+              fi
+              fixture_replace=1
+            fi
+            if (( fixture_replace )); then
+              fixture_index="$fixture_duplicate_index"
+            else
+              fixture_index="$fixture_entry_count"
+              fixture_entry_indices[$fixture_key]="$fixture_index"
+              fixture_entry_count=$((fixture_entry_count + 1))
+            fi
+            fixture_selected_entry="$fixture_entry"
+            fixture_entry_serial_matches[$fixture_key]="$fixture_current_match"
+          done
+          [[ "$fixture_entry_count" -eq 1 ]]
+          [[ "$fixture_selected_entry" == "ostree-2.conf" ]]
+          [[ "${fixture_entry_serial_matches[default/6aa6f3fffe7cd4135943ff525753238d8646f339f901fb7c38f24a7c6b2358fc.0]}" -eq 1 ]]
+
           ! grep -Eq -- '--booted|--pending' system_files/usr/libexec/davcos/reconcile-kernel-entries system_files/usr/libexec/davcos/reconcile-kernel-entries-after-finalize
           bash tests/test-spice-clipboard-bridge.sh
           systemd-analyze verify system_files/usr/lib/systemd/system/davcos-kernel-reconcile.service
