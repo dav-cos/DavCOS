@@ -343,7 +343,11 @@ for index in "${!entries[@]}"; do
         printf 'initrd %s\n' "${entry_alternate_initramfs_targets[$index]}"
     } > "$temporary_bls"
     chmod 0644 "$temporary_bls"
-    mv -f "$temporary_bls" "$alternate_bls"
+    if [[ -f "$alternate_bls" ]] && cmp -s "$temporary_bls" "$alternate_bls"; then
+        rm -f "$temporary_bls"
+    else
+        mv -f "$temporary_bls" "$alternate_bls"
+    fi
 
     # Remove only this deployment's previous DavCOS-generated BLS filenames.
     # These are narrow naming migrations, not stale-deployment cleanup.
@@ -372,9 +376,13 @@ for index in "${!entries[@]}"; do
         rm -f "$temporary_parent"
         fail "could not normalize the title in $parent_entry"
     fi
-    chmod --reference="$parent_entry" "$temporary_parent"
-    chown --reference="$parent_entry" "$temporary_parent"
-    mv -f "$temporary_parent" "$parent_entry"
+    if cmp -s "$temporary_parent" "$parent_entry"; then
+        rm -f "$temporary_parent"
+    else
+        chmod --reference="$parent_entry" "$temporary_parent"
+        chown --reference="$parent_entry" "$temporary_parent"
+        mv -f "$temporary_parent" "$parent_entry"
+    fi
 
     log "reconciled OSTree deployment ${entry_deployment_checksums[$index]} (boot checksum ${entry_boot_checksums[$index]})"
     log "default entry: ${entry_default_titles[$index]}"
