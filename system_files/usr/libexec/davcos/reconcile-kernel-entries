@@ -83,13 +83,15 @@ entry_default_titles=()
 entry_alternate_titles=()
 entry_alternate_releases=()
 entry_alternate_bls_files=()
+entry_versions=()
+entry_legacy_z_alternate_bls_files=()
 declare -A deployment_entry_indices=()
 declare -A deployment_entry_serial_matches=()
 
 for entry in "$bls_dir"/*.conf; do
     [[ -f "$entry" ]] || continue
     case "$(basename "$entry")" in
-        davcos-*|*z-bazzite.conf) continue ;;
+        davcos-*|*-bazzite.conf) continue ;;
     esac
 
     mapfile -t option_lines < <(awk '$1 == "options" {
@@ -98,6 +100,10 @@ for entry in "$bls_dir"/*.conf; do
     }' "$entry")
     [[ "${#option_lines[@]}" -eq 1 ]] || continue
     entry_options="${option_lines[0]}"
+
+    mapfile -t version_lines < <(awk '$1 == "version" { print $2 }' "$entry")
+    (("${#version_lines[@]}" <= 1)) || fail "multiple version directives found in $entry"
+    entry_version="${version_lines[0]:-}"
 
     ostree_args=()
     read -r -a option_args <<< "$entry_options"
@@ -153,6 +159,10 @@ for entry in "$bls_dir"/*.conf; do
             duplicate_alias_entries+=("$entry")
             continue
         fi
+        # The current entry is the canonical serial-matching reference. Retire
+        # the previously selected alias after all canonical entries are safely
+        # published, so it cannot remain as an extra GRUB menu item.
+        duplicate_alias_entries+=("${entries[$duplicate_entry_index]}")
         replace_duplicate=1
     fi
 
@@ -207,10 +217,11 @@ for entry in "$bls_dir"/*.conf; do
     alternate_kernel_target="$boot_artifact_dir/vmlinuz-$alternate_release"
     alternate_initramfs_target="$boot_artifact_dir/initramfs-$alternate_release.img"
     original_bls_name="$(basename "$entry" .conf)"
-    # Fedora's GRUB blscfg orders entries by BLS filename. The "z" suffix
-    # places Bazzite after its matching CachyOS entry but before the next
-    # OSTree deployment index (e.g. ostree-1, ostree-1z, ostree-2, ostree-2z).
-    alternate_bls="$bls_dir/${original_bls_name}z-bazzite.conf"
+    # GRUB blscfg compares BLS version fields first and filenames as a
+    # tiebreaker. Reuse the parent OSTree version for both kernel choices;
+    # the "-bazzite" filename suffix sorts after its matching parent entry.
+    alternate_bls="$bls_dir/${original_bls_name}-bazzite.conf"
+    legacy_z_alternate_bls="$bls_dir/${original_bls_name}z-bazzite.conf"
     legacy_alternate_bls="$bls_dir/davcos-$boot_checksum-bazzite.conf"
 
     if [[ "$deployment_key" == "$primary_deployment_key" ]]; then
@@ -240,6 +251,8 @@ for entry in "$bls_dir"/*.conf; do
     entry_alternate_titles[$entry_index]="$alternate_title"
     entry_alternate_releases[$entry_index]="$alternate_release"
     entry_alternate_bls_files[$entry_index]="$alternate_bls"
+    entry_versions[$entry_index]="$entry_version"
+    entry_legacy_z_alternate_bls_files[$entry_index]="$legacy_z_alternate_bls"
     entry_legacy_alternate_bls_files[$entry_index]="$legacy_alternate_bls"
     deployment_entry_serial_matches[$deployment_key]="$current_serial_match"
 done
@@ -320,18 +333,25 @@ done
 for index in "${!entries[@]}"; do
     alternate_bls="${entry_alternate_bls_files[$index]}"
     temporary_bls="$(mktemp "$bls_dir/.davcos-entry.XXXXXX")"
-    cat > "$temporary_bls" <<BLS
-title ${entry_alternate_titles[$index]}
-version ${entry_alternate_releases[$index]}
-options ${entry_options_lines[$index]}
-linux ${entry_alternate_kernel_targets[$index]}
-initrd ${entry_alternate_initramfs_targets[$index]}
-BLS
+    {
+        printf 'title %s\n' "${entry_alternate_titles[$index]}"
+        if [[ -n "${entry_versions[$index]}" ]]; then
+            printf 'version %s\n' "${entry_versions[$index]}"
+        fi
+        printf 'options %s\n' "${entry_options_lines[$index]}"
+        printf 'linux %s\n' "${entry_alternate_kernel_targets[$index]}"
+        printf 'initrd %s\n' "${entry_alternate_initramfs_targets[$index]}"
+    } > "$temporary_bls"
     chmod 0644 "$temporary_bls"
     mv -f "$temporary_bls" "$alternate_bls"
 
-    # Remove only this deployment's previous DavCOS-generated BLS filename.
-    # This is a one-time naming migration, not stale-deployment cleanup.
+    # Remove only this deployment's previous DavCOS-generated BLS filenames.
+    # These are narrow naming migrations, not stale-deployment cleanup.
+    legacy_z_alternate_bls="${entry_legacy_z_alternate_bls_files[$index]}"
+    if [[ "$legacy_z_alternate_bls" != "$alternate_bls" && -f "$legacy_z_alternate_bls" ]]; then
+        rm -f -- "$legacy_z_alternate_bls"
+        log "removed previous generated Bazzite filename: $(basename "$legacy_z_alternate_bls")"
+    fi
     legacy_alternate_bls="${entry_legacy_alternate_bls_files[$index]}"
     if [[ "$legacy_alternate_bls" != "$alternate_bls" && -f "$legacy_alternate_bls" ]]; then
         rm -f -- "$legacy_alternate_bls"
@@ -361,27 +381,17 @@ BLS
     log "alternate entry: ${entry_alternate_titles[$index]}"
 done
 
-# Keep OSTree-owned BLS files intact, but label duplicate aliases so
-# they are not mistaken for independent deployment/kernel choices.
+# Remove only BLS files proven to be aliases of a retained deployment.
+# Every canonical parent and its alternate have already been published above;
+# deleting these redundant aliases cannot remove a unique deployment choice.
 for duplicate_entry in "${duplicate_alias_entries[@]}"; do
-    temporary_duplicate="$(mktemp "$bls_dir/.davcos-alias.XXXXXX")"
-    if ! awk '
-        BEGIN { replaced = 0 }
-        /^title[[:space:]]/ && !replaced {
-            print "title DavCOS Duplicate OSTree Alias (same deployment)"
-            replaced = 1
-            next
-        }
-        { print }
-        END { if (!replaced) exit 3 }
-    ' "$duplicate_entry" > "$temporary_duplicate"; then
-        rm -f "$temporary_duplicate"
-        fail "could not label duplicate OSTree BLS alias: $duplicate_entry"
-    fi
-    chmod --reference="$duplicate_entry" "$temporary_duplicate"
-    chown --reference="$duplicate_entry" "$temporary_duplicate"
-    mv -f "$temporary_duplicate" "$duplicate_entry"
-    log "labelled duplicate OSTree BLS alias: $(basename "$duplicate_entry")"
+    [[ -f "$duplicate_entry" ]] || continue
+    for canonical_entry in "${entries[@]}"; do
+        [[ "$duplicate_entry" != "$canonical_entry" ]] || \
+            fail "refusing to remove a canonical BLS entry: $duplicate_entry"
+    done
+    rm -f -- "$duplicate_entry"
+    log "removed duplicate OSTree BLS alias: $(basename "$duplicate_entry")"
 done
 
 if command -v restorecon >/dev/null 2>&1; then
@@ -389,7 +399,6 @@ if command -v restorecon >/dev/null 2>&1; then
     for index in "${!entries[@]}"; do
         relabel_paths+=("${entry_alternate_kernel_targets[$index]}" "${entry_alternate_initramfs_targets[$index]}" "${entry_alternate_bls_files[$index]}" "${entries[$index]}")
     done
-    relabel_paths+=("${duplicate_alias_entries[@]}")
     restorecon -F "${relabel_paths[@]}" || fail "SELinux relabeling failed for generated boot files"
 fi
 
