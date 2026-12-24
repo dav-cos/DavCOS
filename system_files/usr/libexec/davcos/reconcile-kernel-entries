@@ -283,7 +283,7 @@ case ",$boot_mount_options," in
 esac
 
 restore_boot_mount() {
-    local status=$?
+    local status="${1:-$?}"
     trap - EXIT
     if ((boot_was_readonly)); then
         if ! mount -o remount,ro /boot; then
@@ -349,7 +349,7 @@ cleanup_stage() {
         rm -rf -- "$stage_dir"
     fi
 }
-trap 'cleanup_stage; restore_boot_mount' EXIT
+trap 'status=$?; cleanup_stage; restore_boot_mount "$status"' EXIT
 printf '%s\n' 'Managed by DavCOS kernel-entry reconciliation. Do not edit.' > "$stage_dir/.davcos-managed"
 chmod 0644 "$stage_dir/.davcos-managed"
 
