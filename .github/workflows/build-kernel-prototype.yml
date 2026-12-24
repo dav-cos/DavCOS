@@ -68,6 +68,8 @@ jobs:
           grep -Fq 'deployment_entry_serial_matches=()' system_files/usr/libexec/davcos/reconcile-kernel-entries
           grep -Fq 'current_serial_match=0' system_files/usr/libexec/davcos/reconcile-kernel-entries
           grep -Fq 'deployment_entry_serial_matches[$deployment_key]="$current_serial_match"' system_files/usr/libexec/davcos/reconcile-kernel-entries
+          grep -Fq 'duplicate_alias_entries+=( "$entry" )' system_files/usr/libexec/davcos/reconcile-kernel-entries || grep -Fq 'duplicate_alias_entries+=("$entry")' system_files/usr/libexec/davcos/reconcile-kernel-entries
+          grep -Fq 'title DavCOS Duplicate OSTree Alias (same deployment)' system_files/usr/libexec/davcos/reconcile-kernel-entries
           ! grep -Fq 'seen_boot_checksums' system_files/usr/libexec/davcos/reconcile-kernel-entries
           ! grep -Fq 'deployment serial mismatch' system_files/usr/libexec/davcos/reconcile-kernel-entries
           grep -Fqx '    alternate_bls="$bls_dir/${original_bls_name}z-bazzite.conf"' system_files/usr/libexec/davcos/reconcile-kernel-entries
