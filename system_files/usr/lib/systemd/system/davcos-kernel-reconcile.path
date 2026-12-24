@@ -1,0 +1,16 @@
+[Unit]
+Description=Watch OSTree BLS entries and reconcile DavCOS kernel choices
+Documentation=https://github.com/dav-cos/DavCOS/blob/dev/docs/KERNEL-BOOT-ARCHITECTURE.md
+After=local-fs.target ostree-remount.service
+ConditionPathExists=/usr/share/davcos/kernel-prototype.txt
+
+[Path]
+# OSTree alternates between boot.0 and boot.1 when swapping boot configurations.
+# Watch both versioned BLS directories so deploy, undeploy, and finalization
+# changes are observed regardless of which bootversion is currently active.
+PathChanged=/boot/loader.0/entries
+PathChanged=/boot/loader.1/entries
+Unit=davcos-kernel-reconcile.service
+
+[Install]
+WantedBy=multi-user.target
