@@ -75,11 +75,13 @@ jobs:
           ! grep -Fq 'seen_boot_checksums' system_files/usr/libexec/davcos/reconcile-kernel-entries
           ! grep -Fq 'deployment serial mismatch' system_files/usr/libexec/davcos/reconcile-kernel-entries
           grep -Fq 'grub_bls_directory="grub2/davcos-entries"' system_files/usr/libexec/davcos/reconcile-kernel-entries
-          grep -Fq 'grub2-editenv "$grubenv" set "blsdir=$grub_bls_directory"' system_files/usr/libexec/davcos/reconcile-kernel-entries
+          grep -Fq '"$grub2_editenv" "$grubenv" set "blsdir=$grub_bls_directory"' system_files/usr/libexec/davcos/reconcile-kernel-entries
           grep -Fq 'default_bls_name="davcos-${sort_key}-cachyos.conf"' system_files/usr/libexec/davcos/reconcile-kernel-entries
           grep -Fq 'alternate_bls_name="davcos-${sort_key}-cachyos~bazzite.conf"' system_files/usr/libexec/davcos/reconcile-kernel-entries
-          grep -Fq 'DavCOS ${role} CachyOS' system_files/usr/libexec/davcos/reconcile-kernel-entries
-          grep -Fq 'DavCOS ${role} Bazzite' system_files/usr/libexec/davcos/reconcile-kernel-entries
+          grep -Fq 'DavCOS CachyOS Current' system_files/usr/libexec/davcos/reconcile-kernel-entries
+          grep -Fq 'DavCOS Bazzite Current' system_files/usr/libexec/davcos/reconcile-kernel-entries
+          grep -Fq 'DavCOS Rollback CachyOS' system_files/usr/libexec/davcos/reconcile-kernel-entries
+          grep -Fq 'DavCOS Rollback Bazzite' system_files/usr/libexec/davcos/reconcile-kernel-entries
           grep -Fq 'entry_versions[$index]' system_files/usr/libexec/davcos/reconcile-kernel-entries
 
           # Regression fixture: OSTree can repeat deployment identities at
@@ -128,7 +130,7 @@ jobs:
           # guarantee Current before Rollback; RPM tilde keeps each Bazzite
           # fallback immediately after its CachyOS counterpart.
           mapfile -t fixture_bls_order < <(
-            printf '%s\\n' davcos-999997-cachyos~bazzite.conf davcos-999997-cachyos.conf davcos-999999-cachyos~bazzite.conf davcos-999999-cachyos.conf |
+            printf '%s\n' davcos-999997-cachyos~bazzite.conf davcos-999997-cachyos.conf davcos-999999-cachyos~bazzite.conf davcos-999999-cachyos.conf |
               sort -Vr
           )
           [[ "${fixture_bls_order[*]}" == "davcos-999999-cachyos.conf davcos-999999-cachyos~bazzite.conf davcos-999997-cachyos.conf davcos-999997-cachyos~bazzite.conf" ]]
