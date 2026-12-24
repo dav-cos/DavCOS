@@ -89,7 +89,7 @@ declare -A deployment_entry_serial_matches=()
 for entry in "$bls_dir"/*.conf; do
     [[ -f "$entry" ]] || continue
     case "$(basename "$entry")" in
-        davcos-*) continue ;;
+        davcos-*|*z-bazzite.conf) continue ;;
     esac
 
     mapfile -t option_lines < <(awk '$1 == "options" {
