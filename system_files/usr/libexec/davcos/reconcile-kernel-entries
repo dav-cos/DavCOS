@@ -220,6 +220,14 @@ for entry in "$bls_dir"/*.conf; do
     [[ "$alternate_release" != "$default_release" ]] || \
         fail "default and alternate kernel releases unexpectedly match in $deployment_name"
 
+    if [[ "$role" == "Current" ]]; then
+        default_title="DavCOS CachyOS Current ($default_release)"
+        alternate_title="DavCOS Bazzite Current ($alternate_release)"
+    else
+        default_title="DavCOS Rollback CachyOS ($default_release)"
+        alternate_title="DavCOS Rollback Bazzite ($alternate_release)"
+    fi
+
     current_serial_match=0
     [[ "$serial" == "$deployment_serial" ]] && current_serial_match=1
     duplicate_entry_index="${deployment_entry_indices[$deployment_key]:-}"
@@ -228,7 +236,7 @@ for entry in "$bls_dir"/*.conf; do
         if (( previous_serial_match == 1 || current_serial_match == 0 )); then
             log "keeping existing canonical BLS source for deployment $deployment_key; skipping alias $(basename "$entry")"
             source_entries+=("$entry")
-            source_titles+=("DavCOS ${role} CachyOS ($default_release)")
+            source_titles+=("$default_title")
             continue
         fi
         entry_index="$duplicate_entry_index"
@@ -239,8 +247,6 @@ for entry in "$bls_dir"/*.conf; do
     fi
 
     printf -v sort_key '%06d' "$sort_rank"
-    default_title="DavCOS ${role} CachyOS ($default_release)"
-    alternate_title="DavCOS ${role} Bazzite ($alternate_release)"
     default_bls_name="davcos-${sort_key}-cachyos.conf"
     alternate_bls_name="davcos-${sort_key}-cachyos~bazzite.conf"
 
