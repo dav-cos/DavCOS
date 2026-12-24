@@ -389,6 +389,7 @@ if command -v restorecon >/dev/null 2>&1; then
     for index in "${!entries[@]}"; do
         relabel_paths+=("${entry_alternate_kernel_targets[$index]}" "${entry_alternate_initramfs_targets[$index]}" "${entry_alternate_bls_files[$index]}" "${entries[$index]}")
     done
+    relabel_paths+=("${duplicate_alias_entries[@]}")
     restorecon -F "${relabel_paths[@]}" || fail "SELinux relabeling failed for generated boot files"
 fi
 
