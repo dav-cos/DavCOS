@@ -390,6 +390,12 @@ for duplicate_entry in "${duplicate_alias_entries[@]}"; do
         [[ "$duplicate_entry" != "$canonical_entry" ]] || \
             fail "refusing to remove a canonical BLS entry: $duplicate_entry"
     done
+    duplicate_stem="$(basename "$duplicate_entry" .conf)"
+    legacy_duplicate_fallback="$bls_dir/${duplicate_stem}z-bazzite.conf"
+    if [[ -f "$legacy_duplicate_fallback" ]]; then
+        rm -f -- "$legacy_duplicate_fallback"
+        log "removed fallback for duplicate OSTree alias: $(basename "$legacy_duplicate_fallback")"
+    fi
     rm -f -- "$duplicate_entry"
     log "removed duplicate OSTree BLS alias: $(basename "$duplicate_entry")"
 done
