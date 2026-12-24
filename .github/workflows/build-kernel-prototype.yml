@@ -78,10 +78,10 @@ jobs:
           grep -Fq '"$grub2_editenv" "$grubenv" set "blsdir=$grub_bls_directory"' system_files/usr/libexec/davcos/reconcile-kernel-entries
           grep -Fq 'default_bls_name="davcos-${sort_key}-cachyos.conf"' system_files/usr/libexec/davcos/reconcile-kernel-entries
           grep -Fq 'alternate_bls_name="davcos-${sort_key}-cachyos~bazzite.conf"' system_files/usr/libexec/davcos/reconcile-kernel-entries
-          grep -Fq 'DavCOS CachyOS Current' system_files/usr/libexec/davcos/reconcile-kernel-entries
-          grep -Fq 'DavCOS Bazzite Current' system_files/usr/libexec/davcos/reconcile-kernel-entries
-          grep -Fq 'DavCOS Rollback CachyOS' system_files/usr/libexec/davcos/reconcile-kernel-entries
-          grep -Fq 'DavCOS Rollback Bazzite' system_files/usr/libexec/davcos/reconcile-kernel-entries
+          grep -Fq 'default_title="DavCOS ($default_release)"' system_files/usr/libexec/davcos/reconcile-kernel-entries
+          grep -Fq 'alternate_title="DavCOS ($alternate_release)"' system_files/usr/libexec/davcos/reconcile-kernel-entries
+          grep -Fq 'default_title="DavCOS Rollback ($default_release)"' system_files/usr/libexec/davcos/reconcile-kernel-entries
+          grep -Fq 'alternate_title="DavCOS Rollback ($alternate_release)"' system_files/usr/libexec/davcos/reconcile-kernel-entries
           grep -Fq 'entry_versions[$index]' system_files/usr/libexec/davcos/reconcile-kernel-entries
 
           # Regression fixture: OSTree can repeat deployment identities at
