@@ -121,6 +121,7 @@ dnf5 clean all
 # Enable the deployment-aware BLS reconciler only in the kernel prototype.
 RECONCILE_SCRIPT="/usr/libexec/davcos/reconcile-kernel-entries"
 RECONCILE_UNIT="/usr/lib/systemd/system/davcos-kernel-reconcile.service"
+RECONCILE_PATH="/usr/lib/systemd/system/davcos-kernel-reconcile.path"
 FINALIZE_HOOK="/usr/libexec/davcos/reconcile-kernel-entries-after-finalize"
 FINALIZE_DROPIN="/usr/lib/systemd/system/ostree-finalize-staged.service.d/10-davcos-kernel-reconcile.conf"
 [[ -s "$FINALIZE_HOOK" ]] || {
@@ -139,9 +140,15 @@ FINALIZE_DROPIN="/usr/lib/systemd/system/ostree-finalize-staged.service.d/10-dav
     echo "Missing DavCOS kernel reconciliation service." >&2
     exit 1
 }
+[[ -s "$RECONCILE_PATH" ]] || {
+    echo "Missing DavCOS kernel reconciliation path unit." >&2
+    exit 1
+}
 install -d -m 0755 /etc/systemd/system/multi-user.target.wants
 ln -sfn "$RECONCILE_UNIT" \
     /etc/systemd/system/multi-user.target.wants/davcos-kernel-reconcile.service
+ln -sfn "$RECONCILE_PATH" \
+    /etc/systemd/system/multi-user.target.wants/davcos-kernel-reconcile.path
 
 # The additive ExecStopPost hook prepares BLS entries after OSTree has
 # finalized a staged deployment, before the next GRUB menu is displayed.
