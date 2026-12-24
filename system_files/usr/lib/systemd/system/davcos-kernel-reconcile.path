@@ -10,6 +10,8 @@ ConditionPathExists=/usr/share/davcos/kernel-prototype.txt
 # changes are observed regardless of which bootversion is currently active.
 PathChanged=/boot/loader.0/entries
 PathChanged=/boot/loader.1/entries
+# Reconcile if bootupd or another tool changes GRUB's environment block.
+PathChanged=/boot/grub2/grubenv
 Unit=davcos-kernel-reconcile.service
 
 [Install]
