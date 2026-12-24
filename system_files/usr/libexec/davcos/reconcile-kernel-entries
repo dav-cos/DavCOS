@@ -25,6 +25,15 @@ grub_bls_directory="grub2/davcos-entries"
 grub2_editenv="$(command -v grub2-editenv || true)"
 [[ -n "$grub2_editenv" ]] || fail "grub2-editenv is not installed"
 [[ -d "$grub_dir" && -f "$grubenv" ]] || fail "GRUB configuration directory or environment block is missing"
+if [[ -e "$grub_entries_dir" ]]; then
+    [[ -d "$grub_entries_dir" && -f "$grub_entries_dir/.davcos-managed" ]] || \
+        fail "refusing to replace an unmanaged GRUB BLS directory: $grub_entries_dir"
+fi
+current_blsdir="$("$grub2_editenv" "$grubenv" list | sed -n 's/^blsdir=//p')"
+if [[ -n "$current_blsdir" && "$current_blsdir" != "loader/entries" && \
+      "$current_blsdir" != "$grub_bls_directory" ]]; then
+    fail "GRUB blsdir is set to an unexpected custom directory: $current_blsdir"
+fi
 
 # GRUB's blscfg reads the directory selected by the blsdir environment
 # variable, relative to the boot device. Keep OSTree-owned BLS files in
@@ -435,7 +444,6 @@ stage_published=1
 
 # Update the GRUB environment only when necessary. blsdir is relative to the
 # boot device, not an absolute Linux filesystem path.
-current_blsdir="$("$grub2_editenv" "$grubenv" list | sed -n 's/^blsdir=//p')"
 if [[ "$current_blsdir" != "$grub_bls_directory" ]]; then
     "$grub2_editenv" "$grubenv" set "blsdir=$grub_bls_directory" || \
         fail "could not set GRUB blsdir to $grub_bls_directory"
