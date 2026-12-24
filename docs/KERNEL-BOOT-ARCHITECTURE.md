@@ -63,7 +63,7 @@ A read-only inspection was completed on an installed UEFI DavCOS development sys
 
 - bootc 1.17.1, bootupd 0.3.2, GRUB 2.12, and shim 16.1.
 - bootupctl status reports the EFI component installed and up to date.
-- GRUB loads BLS entries through blscfg. The observed entries are under /boot/loader.0/entries/ and reference kernel/initramfs files under /boot/ostree/.
+- At the time of this inspection, GRUB loaded BLS entries through blscfg from the active OSTree directory under /boot/loader.0/entries/, with kernel/initramfs files under /boot/ostree/. The revised prototype changes the GRUB blsdir to the separate /boot/grub2/davcos-entries/ directory; OSTree continues to own the original entries.
 - /boot is an ext4 filesystem mounted read-only during normal operation; the EFI System Partition is mounted read-write at /boot/efi.
 - The prototype boots CachyOS `7.4.0-1.cachyos1.fc45.x86_64`; its Bazzite alternate is `7.3.9-ogc1.1.fc45.x86_64` under `/usr/lib/modules`.
 - The two original BLS entries represented the current and rollback OSTree deployments, and both pointed to CachyOS kernels. Their `ostree=` arguments identify different deployments and must be preserved exactly.
@@ -196,7 +196,7 @@ Do not implement automatic cleanup until the retention and rollback behavior has
 
 1. **Inspect an installed Bazzite/DavCOS system.** Completed for the UEFI prototype VM; actual EFI, `/boot`, GRUB, BLS, OSTree, and kernel artifact layout has been recorded.
 2. **Validate a manual alternate-kernel entry.** Completed in the disposable VM; the Bazzite kernel successfully booted the same OSTree deployment as CachyOS.
-3. **Implement boot-time reconciliation.** Added to the prototype image. It enumerates retained original BLS entries, resolves each OSTree deployment link, generates the alternate entry for each deployment, and assigns versioned titles. Multi-deployment behavior has passed synthetic filesystem tests and all four current/rollback × CachyOS/Bazzite boot paths have been validated in the installed VM.
+3. **Implement boot-time reconciliation.** The prototype now enumerates retained original BLS entries, resolves each OSTree deployment link, generates a complete isolated GRUB BLS directory, and normalizes the original OSTree titles. Synthetic fixtures cover deployment identity deduplication, serial-alias selection, and deterministic menu ordering. The isolated-directory implementation still needs a fresh UEFI/Secure Boot VM test.
 4. **Validate Secure Boot.** Confirm shim/GRUB accepts the DavCOS-signed alternate kernel and that the kernel loads the expected initramfs.
 5. **Validate deployment operations.** Test update, reboot, rollback, deployment pinning/removal, and bootloader updates. Confirm both kernel choices remain correct for every retained deployment.
 6. **Implement `davcos-kernel`.** Package the validated entry-generation, selection, and reconciliation logic with explicit failure handling and diagnostics.
