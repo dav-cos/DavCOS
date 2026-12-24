@@ -162,7 +162,11 @@ jobs:
 
           ! grep -Eq -- '--booted|--pending' system_files/usr/libexec/davcos/reconcile-kernel-entries system_files/usr/libexec/davcos/reconcile-kernel-entries-after-finalize
           bash tests/test-spice-clipboard-bridge.sh
-          systemd-analyze verify system_files/usr/lib/systemd/system/davcos-kernel-reconcile.service
+          grep -Fq 'cmp -s "$temporary_bls" "$alternate_bls"' system_files/usr/libexec/davcos/reconcile-kernel-entries
+          grep -Fq 'cmp -s "$temporary_parent" "$parent_entry"' system_files/usr/libexec/davcos/reconcile-kernel-entries
+          grep -Fqx 'PathChanged=/boot/loader.0/entries' system_files/usr/lib/systemd/system/davcos-kernel-reconcile.path
+          grep -Fqx 'PathChanged=/boot/loader.1/entries' system_files/usr/lib/systemd/system/davcos-kernel-reconcile.path
+          systemd-analyze verify system_files/usr/lib/systemd/system/davcos-kernel-reconcile.service system_files/usr/lib/systemd/system/davcos-kernel-reconcile.path
           systemd-analyze --user verify system_files/usr/lib/systemd/user/davcos-spice-clipboard.service
 
       - name: Prepare and validate Secure Boot signing material
