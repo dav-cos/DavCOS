@@ -11,18 +11,30 @@ fail() {
     exit 1
 }
 
-loader_root="$(readlink -e /boot/loader)" || fail "/boot/loader is missing or unresolved"
-bls_dir="${loader_root}/entries"
-[[ -d "$bls_dir" ]] || fail "BLS entries directory not found: $bls_dir"
-[[ -d /sysroot/ostree ]] || fail "OSTree metadata is unavailable under /sysroot"
-
-# "Current" always means the newest deployment in OSTree's boot order.
-# A manually selected rollback must not become Current just because it is booted.
-# Prefer the pending deployment during an update; otherwise use deployment index 0.
-# The boot checksum in a BLS ostree= argument is deliberately not used as a
-# deployment checksum; each BLS link is resolved to its deployment directory.
 (($# == 0)) || fail "this reconciler does not accept arguments"
 
+loader_root="$(readlink -e /boot/loader)" || fail "/boot/loader is missing or unresolved"
+bls_dir="${loader_root}/entries"
+[[ -d "$bls_dir" ]] || fail "OSTree BLS entries directory not found: $bls_dir"
+[[ -d /sysroot/ostree ]] || fail "OSTree metadata is unavailable under /sysroot"
+
+grub_dir=/boot/grub2
+grubenv="$grub_dir/grubenv"
+grub_entries_dir="$grub_dir/davcos-entries"
+grub_bls_directory="grub2/davcos-entries"
+grub2_editenv="$(command -v grub2-editenv || true)"
+[[ -n "$grub2_editenv" ]] || fail "grub2-editenv is not installed"
+[[ -d "$grub_dir" && -f "$grubenv" ]] || fail "GRUB configuration directory or environment block is missing"
+
+# GRUB's blscfg reads the directory selected by the blsdir environment
+# variable, relative to the boot device. Keep OSTree-owned BLS files in
+# /boot/loader/entries and publish the complete DavCOS menu in a separate,
+# GRUB-only directory. OSTree therefore never interprets Bazzite alternatives
+# as additional deployments.
+#
+# "Current" is the pending deployment when one exists, otherwise index 0.
+# The booted flag never changes this role: manually booting a rollback must
+# not relabel it as Current.
 status_json="$(ostree admin status --json)" || fail "cannot read OSTree deployment status"
 jq -e '.deployments | type == "array" and length > 0' <<<"$status_json" >/dev/null || \
     fail "OSTree status JSON has no deployments"
@@ -37,8 +49,10 @@ mapfile -t status_records < <(jq -r '
 declare -A known_deployments=()
 declare -A seen_pending_records=()
 declare -A seen_index_zero_records=()
+declare -A deployment_first_indices=()
 pending_records=()
 index_zero_records=()
+
 for record in "${status_records[@]}"; do
     IFS='|' read -r record_stateroot record_checksum record_serial record_index record_pending <<<"$record"
     [[ -n "$record_stateroot" && "$record_checksum" =~ ^[[:xdigit:]]{64}$ && \
@@ -46,10 +60,13 @@ for record in "${status_records[@]}"; do
         fail "invalid deployment record returned by OSTree"
     deployment_key="$record_stateroot/$record_checksum.$record_serial"
 
-    # OSTree can report the same deployment identity more than once (for
-    # example, at different deployment indices). Deduplicate by identity while
-    # preserving any pending/index-0 role associated with that identity.
+    # OSTree may repeat one deployment identity at multiple indices. Preserve
+    # pending/index-0 role information and the lowest reported index.
     known_deployments[$deployment_key]=1
+    if [[ -z "${deployment_first_indices[$deployment_key]:-}" ]] || \
+       (( record_index < deployment_first_indices[$deployment_key] )); then
+        deployment_first_indices[$deployment_key]="$record_index"
+    fi
     if [[ "$record_pending" == "true" && -z "${seen_pending_records[$deployment_key]:-}" ]]; then
         pending_records+=("$deployment_key")
         seen_pending_records[$deployment_key]=1
@@ -71,21 +88,23 @@ else
 fi
 
 entries=()
-duplicate_alias_entries=()
 entry_options_lines=()
-entry_boot_checksums=()
+entry_versions=()
 entry_deployment_checksums=()
+entry_boot_checksums=()
+entry_default_kernel_paths=()
+entry_default_initramfs_paths=()
 entry_alternate_kernel_sources=()
 entry_alternate_initramfs_sources=()
 entry_alternate_kernel_targets=()
 entry_alternate_initramfs_targets=()
 entry_default_titles=()
 entry_alternate_titles=()
-entry_alternate_releases=()
-entry_alternate_bls_files=()
-entry_versions=()
-entry_legacy_dash_alternate_bls_files=()
-entry_legacy_z_alternate_bls_files=()
+entry_default_bls_names=()
+entry_alternate_bls_names=()
+entry_sort_ranks=()
+source_entries=()
+source_titles=()
 declare -A deployment_entry_indices=()
 declare -A deployment_entry_serial_matches=()
 
@@ -113,8 +132,8 @@ for entry in "$bls_dir"/*.conf; do
             ostree=*) ostree_args+=("${option#ostree=}") ;;
         esac
     done
-    [[ "${#ostree_args[@]}" -gt 0 ]] || continue
-    [[ "${#ostree_args[@]}" -eq 1 ]] || fail "multiple ostree= arguments found in $entry"
+    (("${#ostree_args[@]}" > 0)) || continue
+    (("${#ostree_args[@]}" == 1)) || fail "multiple ostree= arguments found in $entry"
 
     ostree_arg="${ostree_args[0]}"
     if [[ ! "$ostree_arg" =~ ^/ostree/boot\.([0-9]+)/([^/]+)/([[:xdigit:]]+)/([0-9]+)$ ]]; then
@@ -125,6 +144,7 @@ for entry in "$bls_dir"/*.conf; do
     boot_checksum="${BASH_REMATCH[3]}"
     serial="${BASH_REMATCH[4]}"
     [[ "${#boot_checksum}" -eq 64 ]] || fail "invalid OSTree boot checksum in $entry"
+
     boot_reference="/sysroot/ostree/boot.${boot_index}/${stateroot}/${boot_checksum}/${serial}"
     if [[ ! -L "$boot_reference" ]]; then
         log "skipping stale BLS entry without an OSTree deployment link: $(basename "$entry")"
@@ -134,63 +154,53 @@ for entry in "$bls_dir"/*.conf; do
     expected_deploy_prefix="/sysroot/ostree/deploy/${stateroot}/deploy/"
     [[ "$deployment_root" == "$expected_deploy_prefix"* ]] || \
         fail "OSTree link resolves outside the expected deployment directory: $deployment_root"
+
     deployment_name="${deployment_root##*/}"
     if [[ ! "$deployment_name" =~ ^([[:xdigit:]]+)\.([0-9]+)$ ]]; then
         fail "unrecognized OSTree deployment directory: $deployment_name"
     fi
     deployment_checksum="${BASH_REMATCH[1]}"
     deployment_serial="${BASH_REMATCH[2]}"
-    [[ "${#deployment_checksum}" -eq 64 ]] || \
-        fail "invalid deployment checksum in $deployment_name"
+    [[ "${#deployment_checksum}" -eq 64 ]] || fail "invalid deployment checksum in $deployment_name"
     deployment_key="$stateroot/$deployment_checksum.$deployment_serial"
     [[ -n "${known_deployments[$deployment_key]:-}" ]] || \
         fail "BLS entry resolves to a deployment absent from ostree admin status: $deployment_key"
 
-    # Different OSTree boot-link serials can resolve to the same deployment
-    # directory. Keep one original BLS entry per actual deployment, preferring
-    # the reference whose serial matches the resolved deployment directory.
-    duplicate_entry_index="${deployment_entry_indices[$deployment_key]:-}"
-    replace_duplicate=0
-    current_serial_match=0
-    [[ "$serial" == "$deployment_serial" ]] && current_serial_match=1
-    if [[ -n "$duplicate_entry_index" ]]; then
-        previous_serial_match="${deployment_entry_serial_matches[$deployment_key]}"
-        if (( previous_serial_match == 1 || current_serial_match == 0 )); then
-            log "skipping duplicate BLS alias for deployment $deployment_key: $(basename "$entry")"
-            duplicate_alias_entries+=("$entry")
-            continue
-        fi
-        # The current entry is the canonical serial-matching reference. Retire
-        # the previously selected alias after all canonical entries are safely
-        # published, so it cannot remain as an extra GRUB menu item.
-        duplicate_alias_entries+=("${entries[$duplicate_entry_index]}")
-        replace_duplicate=1
+    if [[ "$deployment_key" == "$primary_deployment_key" ]]; then
+        role="Current"
+        sort_rank=999999
+    else
+        role="Rollback"
+        first_index="${deployment_first_indices[$deployment_key]}"
+        (( first_index < 999998 )) || fail "OSTree deployment index is too large to construct a GRUB sort key"
+        sort_rank=$((999998 - first_index))
     fi
 
-    mapfile -t linux_paths < <(awk '$1 == "linux" || $1 == "linuxefi" { print $2 }' "$entry")
-    mapfile -t initrd_paths < <(awk '$1 == "initrd" { print $2 }' "$entry")
-    [[ "${#linux_paths[@]}" -eq 1 ]] || fail "expected exactly one linux directive in $entry"
-    [[ "${#initrd_paths[@]}" -eq 1 ]] || fail "expected exactly one initrd directive in $entry"
+    default_kernel_paths=()
+    default_initramfs_paths=()
+    mapfile -t default_kernel_paths < <(awk '$1 == "linux" || $1 == "linuxefi" { print $2 }' "$entry")
+    mapfile -t default_initramfs_paths < <(awk '$1 == "initrd" { print $2 }' "$entry")
+    [[ "${#default_kernel_paths[@]}" -eq 1 ]] || fail "expected exactly one linux directive in $entry"
+    [[ "${#default_initramfs_paths[@]}" -eq 1 ]] || fail "expected exactly one initrd directive in $entry"
 
-    default_kernel_path="${linux_paths[0]}"
-    default_initrd_path="${initrd_paths[0]}"
+    default_kernel_path="${default_kernel_paths[0]}"
+    default_initramfs_path="${default_initramfs_paths[0]}"
     case "$default_kernel_path" in
         /boot/ostree/*) ;;
         *) fail "unexpected canonical kernel path in $entry: $default_kernel_path" ;;
     esac
-    case "$default_initrd_path" in
+    case "$default_initramfs_path" in
         /boot/ostree/*) ;;
-        *) fail "unexpected canonical initramfs path in $entry: $default_initrd_path" ;;
+        *) fail "unexpected canonical initramfs path in $entry: $default_initramfs_path" ;;
     esac
     boot_artifact_dir="$(dirname "$default_kernel_path")"
-    [[ "$(dirname "$default_initrd_path")" == "$boot_artifact_dir" ]] || \
+    [[ "$(dirname "$default_initramfs_path")" == "$boot_artifact_dir" ]] || \
         fail "kernel and initramfs are not stored in the same deployment directory in $entry"
     [[ -s "$default_kernel_path" ]] || fail "canonical kernel artifact is missing: $default_kernel_path"
-    [[ -s "$default_initrd_path" ]] || fail "canonical initramfs artifact is missing: $default_initrd_path"
+    [[ -s "$default_initramfs_path" ]] || fail "canonical initramfs artifact is missing: $default_initramfs_path"
 
     default_kernel_file="$(basename "$default_kernel_path")"
-    [[ "$default_kernel_file" == vmlinuz-* ]] || \
-        fail "unrecognized canonical kernel filename in $entry: $default_kernel_file"
+    [[ "$default_kernel_file" == vmlinuz-* ]] || fail "unrecognized canonical kernel filename in $entry: $default_kernel_file"
     default_release="${default_kernel_file#vmlinuz-}"
     default_module_dir="$deployment_root/usr/lib/modules/$default_release"
     [[ -s "$default_module_dir/vmlinuz" ]] || \
@@ -199,7 +209,7 @@ for entry in "$bls_dir"/*.conf; do
         fail "canonical initramfs is missing from deployment $deployment_name: $default_module_dir/initramfs.img"
 
     alternate_kernel_images=("$deployment_root"/usr/lib/modules/*/vmlinuz.alternate)
-    [[ "${#alternate_kernel_images[@]}" -eq 1 ]] || \
+    (("${#alternate_kernel_images[@]}" == 1)) || \
         fail "expected exactly one alternate kernel in deployment $deployment_name; found ${#alternate_kernel_images[@]}"
     alternate_kernel_source="${alternate_kernel_images[0]}"
     alternate_module_dir="$(dirname "$alternate_kernel_source")"
@@ -210,58 +220,52 @@ for entry in "$bls_dir"/*.conf; do
     [[ "$alternate_release" != "$default_release" ]] || \
         fail "default and alternate kernel releases unexpectedly match in $deployment_name"
 
-    default_family="Bazzite"
-    if [[ "$default_release" == *cachyos* ]]; then
-        default_family="CachyOS"
-    fi
-
-    alternate_kernel_target="$boot_artifact_dir/vmlinuz-$alternate_release"
-    alternate_initramfs_target="$boot_artifact_dir/initramfs-$alternate_release.img"
-    original_bls_name="$(basename "$entry" .conf)"
-    # Fedora's GRUB blscfg orders entries by filename using rpmvercmp();
-    # version and sort-key directives do not affect this order. RPM's "~"
-    # sorts before the corresponding unqualified filename in descending
-    # order, keeping CachyOS immediately before its Bazzite fallback.
-    alternate_bls="$bls_dir/${original_bls_name}~bazzite.conf"
-    legacy_dash_alternate_bls="$bls_dir/${original_bls_name}-bazzite.conf"
-    legacy_z_alternate_bls="$bls_dir/${original_bls_name}z-bazzite.conf"
-    legacy_alternate_bls="$bls_dir/davcos-$boot_checksum-bazzite.conf"
-
-    if [[ "$deployment_key" == "$primary_deployment_key" ]]; then
-        default_title="DavCOS ($default_family $default_release)"
-        alternate_title="DavCOS (Bazzite $alternate_release)"
-    else
-        default_title="DavCOS Rollback ($default_family $default_release)"
-        alternate_title="DavCOS Rollback (Bazzite $alternate_release)"
-    fi
-
-    if ((replace_duplicate)); then
+    current_serial_match=0
+    [[ "$serial" == "$deployment_serial" ]] && current_serial_match=1
+    duplicate_entry_index="${deployment_entry_indices[$deployment_key]:-}"
+    if [[ -n "$duplicate_entry_index" ]]; then
+        previous_serial_match="${deployment_entry_serial_matches[$deployment_key]}"
+        if (( previous_serial_match == 1 || current_serial_match == 0 )); then
+            log "keeping existing canonical BLS source for deployment $deployment_key; skipping alias $(basename "$entry")"
+            source_entries+=("$entry")
+            source_titles+=("DavCOS ${role} CachyOS ($default_release)")
+            continue
+        fi
         entry_index="$duplicate_entry_index"
-        log "replacing non-canonical BLS alias with deployment-serial entry: $(basename "$entry")"
+        log "preferring deployment-serial BLS source $(basename "$entry") over previous alias"
     else
         entry_index="${#entries[@]}"
         deployment_entry_indices[$deployment_key]="$entry_index"
     fi
+
+    printf -v sort_key '%06d' "$sort_rank"
+    default_title="DavCOS ${role} CachyOS ($default_release)"
+    alternate_title="DavCOS ${role} Bazzite ($alternate_release)"
+    default_bls_name="davcos-${sort_key}-cachyos.conf"
+    alternate_bls_name="davcos-${sort_key}-cachyos~bazzite.conf"
+
+    source_entries+=("$entry")
+    source_titles+=("$default_title")
     entries[$entry_index]="$entry"
     entry_options_lines[$entry_index]="$entry_options"
-    entry_boot_checksums[$entry_index]="$boot_checksum"
+    entry_versions[$entry_index]="$entry_version"
     entry_deployment_checksums[$entry_index]="$deployment_checksum"
+    entry_boot_checksums[$entry_index]="$boot_checksum"
+    entry_default_kernel_paths[$entry_index]="$default_kernel_path"
+    entry_default_initramfs_paths[$entry_index]="$default_initramfs_path"
     entry_alternate_kernel_sources[$entry_index]="$alternate_kernel_source"
     entry_alternate_initramfs_sources[$entry_index]="$alternate_initramfs_source"
-    entry_alternate_kernel_targets[$entry_index]="$alternate_kernel_target"
-    entry_alternate_initramfs_targets[$entry_index]="$alternate_initramfs_target"
+    entry_alternate_kernel_targets[$entry_index]="$boot_artifact_dir/vmlinuz-$alternate_release"
+    entry_alternate_initramfs_targets[$entry_index]="$boot_artifact_dir/initramfs-$alternate_release.img"
     entry_default_titles[$entry_index]="$default_title"
     entry_alternate_titles[$entry_index]="$alternate_title"
-    entry_alternate_releases[$entry_index]="$alternate_release"
-    entry_alternate_bls_files[$entry_index]="$alternate_bls"
-    entry_versions[$entry_index]="$entry_version"
-    entry_legacy_dash_alternate_bls_files[$entry_index]="$legacy_dash_alternate_bls"
-    entry_legacy_z_alternate_bls_files[$entry_index]="$legacy_z_alternate_bls"
-    entry_legacy_alternate_bls_files[$entry_index]="$legacy_alternate_bls"
+    entry_default_bls_names[$entry_index]="$default_bls_name"
+    entry_alternate_bls_names[$entry_index]="$alternate_bls_name"
+    entry_sort_ranks[$entry_index]="$sort_rank"
     deployment_entry_serial_matches[$deployment_key]="$current_serial_match"
 done
 
-[[ "${#entries[@]}" -gt 0 ]] || fail "no retained OSTree BLS deployments were found"
+(("${#entries[@]}" > 0)) || fail "no retained OSTree BLS deployments were found"
 
 if ! mountpoint -q /boot; then
     fail "/boot is not a separate mount point; refusing to change its mount state"
@@ -294,11 +298,9 @@ copy_if_different() {
     local target="$2"
     local mode="$3"
     local temporary="${target}.davcos-tmp.$$"
-
     if [[ -s "$target" ]] && cmp -s "$source" "$target"; then
         return 0
     fi
-
     rm -f "$temporary"
     install -m "$mode" "$source" "$temporary"
     mv -f "$temporary" "$target"
@@ -310,7 +312,6 @@ for index in "${!entries[@]}"; do
     initramfs_source="${entry_alternate_initramfs_sources[$index]}"
     kernel_target="${entry_alternate_kernel_targets[$index]}"
     initramfs_target="${entry_alternate_initramfs_targets[$index]}"
-
     if [[ ! -s "$kernel_target" ]] || ! cmp -s "$kernel_source" "$kernel_target"; then
         required_bytes=$((required_bytes + $(stat -c '%s' "$kernel_source")))
     fi
@@ -326,17 +327,38 @@ space_reserve=$((32 * 1024 * 1024))
 ((available_bytes >= required_bytes + space_reserve)) || \
     fail "insufficient free space on /boot: need $((required_bytes + space_reserve)) bytes including reserve, have $available_bytes"
 
-# Copy every kernel pair before changing any BLS entry. A failed copy can leave
-# an unused artifact, but never a BLS entry that points to a partial file.
+# Copy every alternate kernel/initramfs pair before publishing any GRUB entry.
 for index in "${!entries[@]}"; do
     copy_if_different "${entry_alternate_kernel_sources[$index]}" "${entry_alternate_kernel_targets[$index]}" 0644
     copy_if_different "${entry_alternate_initramfs_sources[$index]}" "${entry_alternate_initramfs_targets[$index]}" 0600
 done
 
-# Only after all artifact copies have completed do we publish/update BLS files.
+# Stage a complete, isolated BLS directory. The generated names encode role
+# order independently of OSTree's original BLS filenames:
+# Current CachyOS, Current Bazzite, then each Rollback pair in OSTree order.
+stage_dir="$(mktemp -d "$grub_dir/.davcos-entries.XXXXXX")"
+stage_published=0
+cleanup_stage() {
+    if ((stage_published == 0)) && [[ -n "${stage_dir:-}" && -d "$stage_dir" ]]; then
+        rm -rf -- "$stage_dir"
+    fi
+}
+trap 'cleanup_stage; restore_boot_mount' EXIT
+printf '%s\n' 'Managed by DavCOS kernel-entry reconciliation. Do not edit.' > "$stage_dir/.davcos-managed"
+chmod 0644 "$stage_dir/.davcos-managed"
+
 for index in "${!entries[@]}"; do
-    alternate_bls="${entry_alternate_bls_files[$index]}"
-    temporary_bls="$(mktemp "$bls_dir/.davcos-entry.XXXXXX")"
+    default_bls="$stage_dir/${entry_default_bls_names[$index]}"
+    alternate_bls="$stage_dir/${entry_alternate_bls_names[$index]}"
+    {
+        printf 'title %s\n' "${entry_default_titles[$index]}"
+        if [[ -n "${entry_versions[$index]}" ]]; then
+            printf 'version %s\n' "${entry_versions[$index]}"
+        fi
+        printf 'options %s\n' "${entry_options_lines[$index]}"
+        printf 'linux %s\n' "${entry_default_kernel_paths[$index]}"
+        printf 'initrd %s\n' "${entry_default_initramfs_paths[$index]}"
+    } > "$default_bls"
     {
         printf 'title %s\n' "${entry_alternate_titles[$index]}"
         if [[ -n "${entry_versions[$index]}" ]]; then
@@ -345,34 +367,17 @@ for index in "${!entries[@]}"; do
         printf 'options %s\n' "${entry_options_lines[$index]}"
         printf 'linux %s\n' "${entry_alternate_kernel_targets[$index]}"
         printf 'initrd %s\n' "${entry_alternate_initramfs_targets[$index]}"
-    } > "$temporary_bls"
-    chmod 0644 "$temporary_bls"
-    if [[ -f "$alternate_bls" ]] && cmp -s "$temporary_bls" "$alternate_bls"; then
-        rm -f "$temporary_bls"
-    else
-        mv -f "$temporary_bls" "$alternate_bls"
-    fi
+    } > "$alternate_bls"
+    chmod 0644 "$default_bls" "$alternate_bls"
+done
 
-    # Remove only this deployment's previous DavCOS-generated BLS filenames.
-    # These are narrow naming migrations, not stale-deployment cleanup.
-    legacy_dash_alternate_bls="${entry_legacy_dash_alternate_bls_files[$index]}"
-    if [[ "$legacy_dash_alternate_bls" != "$alternate_bls" && -f "$legacy_dash_alternate_bls" ]]; then
-        rm -f -- "$legacy_dash_alternate_bls"
-        log "removed previous generated Bazzite filename: $(basename "$legacy_dash_alternate_bls")"
-    fi
-    legacy_z_alternate_bls="${entry_legacy_z_alternate_bls_files[$index]}"
-    if [[ "$legacy_z_alternate_bls" != "$alternate_bls" && -f "$legacy_z_alternate_bls" ]]; then
-        rm -f -- "$legacy_z_alternate_bls"
-        log "removed previous generated Bazzite filename: $(basename "$legacy_z_alternate_bls")"
-    fi
-    legacy_alternate_bls="${entry_legacy_alternate_bls_files[$index]}"
-    if [[ "$legacy_alternate_bls" != "$alternate_bls" && -f "$legacy_alternate_bls" ]]; then
-        rm -f -- "$legacy_alternate_bls"
-    fi
-
-    parent_entry="${entries[$index]}"
-    temporary_parent="$(mktemp "$bls_dir/.davcos-title.XXXXXX")"
-    if ! awk -v title="${entry_default_titles[$index]}" '
+# Update titles on every valid OSTree-owned source entry, including aliases.
+# Their kernel arguments and paths are never changed.
+for index in "${!source_entries[@]}"; do
+    source_entry="${source_entries[$index]}"
+    source_title="${source_titles[$index]}"
+    temporary_source="$(mktemp "$bls_dir/.davcos-title.XXXXXX")"
+    if ! awk -v title="$source_title" '
         BEGIN { replaced = 0 }
         /^title[[:space:]]/ && !replaced {
             print "title " title
@@ -381,51 +386,67 @@ for index in "${!entries[@]}"; do
         }
         { print }
         END { if (!replaced) exit 3 }
-    ' "$parent_entry" > "$temporary_parent"; then
-        rm -f "$temporary_parent"
-        fail "could not normalize the title in $parent_entry"
+    ' "$source_entry" > "$temporary_source"; then
+        rm -f "$temporary_source"
+        fail "could not normalize the title in $source_entry"
     fi
-    if cmp -s "$temporary_parent" "$parent_entry"; then
-        rm -f "$temporary_parent"
+    if cmp -s "$temporary_source" "$source_entry"; then
+        rm -f "$temporary_source"
     else
-        chmod --reference="$parent_entry" "$temporary_parent"
-        chown --reference="$parent_entry" "$temporary_parent"
-        mv -f "$temporary_parent" "$parent_entry"
+        chmod --reference="$source_entry" "$temporary_source"
+        chown --reference="$source_entry" "$temporary_source"
+        mv -f "$temporary_source" "$source_entry"
     fi
-
-    log "reconciled OSTree deployment ${entry_deployment_checksums[$index]} (boot checksum ${entry_boot_checksums[$index]})"
-    log "default entry: ${entry_default_titles[$index]}"
-    log "alternate entry: ${entry_alternate_titles[$index]}"
-done
-
-# Remove only BLS files proven to be aliases of a retained deployment.
-# Every canonical parent and its alternate have already been published above;
-# deleting these redundant aliases cannot remove a unique deployment choice.
-for duplicate_entry in "${duplicate_alias_entries[@]}"; do
-    [[ -f "$duplicate_entry" ]] || continue
-    for canonical_entry in "${entries[@]}"; do
-        [[ "$duplicate_entry" != "$canonical_entry" ]] || \
-            fail "refusing to remove a canonical BLS entry: $duplicate_entry"
-    done
-    duplicate_stem="$(basename "$duplicate_entry" .conf)"
-    legacy_duplicate_fallback="$bls_dir/${duplicate_stem}z-bazzite.conf"
-    if [[ -f "$legacy_duplicate_fallback" ]]; then
-        rm -f -- "$legacy_duplicate_fallback"
-        log "removed fallback for duplicate OSTree alias: $(basename "$legacy_duplicate_fallback")"
-    fi
-    rm -f -- "$duplicate_entry"
-    log "removed duplicate OSTree BLS alias: $(basename "$duplicate_entry")"
 done
 
 if command -v restorecon >/dev/null 2>&1; then
-    relabel_paths=()
+    restorecon -RF "$stage_dir" || fail "SELinux relabeling failed for staged GRUB entries"
     for index in "${!entries[@]}"; do
-        relabel_paths+=("${entry_alternate_kernel_targets[$index]}" "${entry_alternate_initramfs_targets[$index]}" "${entry_alternate_bls_files[$index]}" "${entries[$index]}")
+        restorecon -F "${entry_alternate_kernel_targets[$index]}" \
+            "${entry_alternate_initramfs_targets[$index]}" "${entries[$index]}" || \
+            fail "SELinux relabeling failed for generated boot artifacts"
     done
-    restorecon -F "${relabel_paths[@]}" || fail "SELinux relabeling failed for generated boot files"
 fi
+
+# The directory is exclusively DavCOS-managed. Refuse to replace an unmarked
+# directory, then swap the complete staged menu into place.
+if [[ -e "$grub_entries_dir" ]]; then
+    [[ -d "$grub_entries_dir" && -f "$grub_entries_dir/.davcos-managed" ]] || \
+        fail "refusing to replace an unmanaged GRUB BLS directory: $grub_entries_dir"
+fi
+backup_dir="$grub_entries_dir.old.$$"
+if [[ -e "$grub_entries_dir" ]]; then
+    mv "$grub_entries_dir" "$backup_dir"
+fi
+if ! mv "$stage_dir" "$grub_entries_dir"; then
+    if [[ -e "$backup_dir" ]]; then
+        mv "$backup_dir" "$grub_entries_dir"
+    fi
+    fail "could not publish the staged GRUB BLS directory"
+fi
+stage_published=1
+[[ ! -e "$backup_dir" ]] || rm -rf -- "$backup_dir"
+
+# Update the GRUB environment only when necessary. blsdir is relative to the
+# boot device, not an absolute Linux filesystem path.
+current_blsdir="$("$grub2_editenv" "$grubenv" list | sed -n 's/^blsdir=//p')"
+if [[ "$current_blsdir" != "$grub_bls_directory" ]]; then
+    "$grub2_editenv" "$grubenv" set "blsdir=$grub_bls_directory" || \
+        fail "could not set GRUB blsdir to $grub_bls_directory"
+fi
+"$grub2_editenv" "$grubenv" list | grep -Fqx "blsdir=$grub_bls_directory" || \
+    fail "GRUB environment does not contain the expected blsdir"
+
+# Remove only legacy DavCOS Bazzite fallback files from OSTree's directory.
+# New Bazzite entries live outside the OSTree-owned BLS directory.
+for legacy_entry in "$bls_dir"/davcos-*.conf "$bls_dir"/*-bazzite.conf "$bls_dir"/*~bazzite.conf; do
+    [[ -f "$legacy_entry" ]] || continue
+    rm -f -- "$legacy_entry"
+    log "removed legacy fallback from OSTree BLS directory: $(basename "$legacy_entry")"
+done
 
 sync
 log "reconciled ${#entries[@]} retained OSTree deployment(s)"
-log "generated or updated Bazzite fallback entries for ${#entries[@]} retained deployment(s)"
-log "BLS directory: $bls_dir"
+log "published ${#entries[@]} CachyOS and ${#entries[@]} Bazzite GRUB entries"
+log "OSTree BLS directory: $bls_dir"
+log "GRUB BLS directory: $grub_entries_dir (blsdir=$grub_bls_directory)"
