@@ -84,6 +84,7 @@ entry_alternate_titles=()
 entry_alternate_releases=()
 entry_alternate_bls_files=()
 entry_versions=()
+entry_legacy_dash_alternate_bls_files=()
 entry_legacy_z_alternate_bls_files=()
 declare -A deployment_entry_indices=()
 declare -A deployment_entry_serial_matches=()
@@ -91,7 +92,7 @@ declare -A deployment_entry_serial_matches=()
 for entry in "$bls_dir"/*.conf; do
     [[ -f "$entry" ]] || continue
     case "$(basename "$entry")" in
-        davcos-*|*-bazzite.conf) continue ;;
+        davcos-*|*-bazzite.conf|*~bazzite.conf) continue ;;
     esac
 
     mapfile -t option_lines < <(awk '$1 == "options" {
@@ -217,10 +218,12 @@ for entry in "$bls_dir"/*.conf; do
     alternate_kernel_target="$boot_artifact_dir/vmlinuz-$alternate_release"
     alternate_initramfs_target="$boot_artifact_dir/initramfs-$alternate_release.img"
     original_bls_name="$(basename "$entry" .conf)"
-    # GRUB blscfg compares BLS version fields first and filenames as a
-    # tiebreaker. Reuse the parent OSTree version for both kernel choices;
-    # the "-bazzite" filename suffix sorts after its matching parent entry.
-    alternate_bls="$bls_dir/${original_bls_name}-bazzite.conf"
+    # Fedora's GRUB blscfg orders entries by filename using rpmvercmp();
+    # version and sort-key directives do not affect this order. RPM's "~"
+    # sorts before the corresponding unqualified filename in descending
+    # order, keeping CachyOS immediately before its Bazzite fallback.
+    alternate_bls="$bls_dir/${original_bls_name}~bazzite.conf"
+    legacy_dash_alternate_bls="$bls_dir/${original_bls_name}-bazzite.conf"
     legacy_z_alternate_bls="$bls_dir/${original_bls_name}z-bazzite.conf"
     legacy_alternate_bls="$bls_dir/davcos-$boot_checksum-bazzite.conf"
 
@@ -252,6 +255,7 @@ for entry in "$bls_dir"/*.conf; do
     entry_alternate_releases[$entry_index]="$alternate_release"
     entry_alternate_bls_files[$entry_index]="$alternate_bls"
     entry_versions[$entry_index]="$entry_version"
+    entry_legacy_dash_alternate_bls_files[$entry_index]="$legacy_dash_alternate_bls"
     entry_legacy_z_alternate_bls_files[$entry_index]="$legacy_z_alternate_bls"
     entry_legacy_alternate_bls_files[$entry_index]="$legacy_alternate_bls"
     deployment_entry_serial_matches[$deployment_key]="$current_serial_match"
@@ -351,6 +355,11 @@ for index in "${!entries[@]}"; do
 
     # Remove only this deployment's previous DavCOS-generated BLS filenames.
     # These are narrow naming migrations, not stale-deployment cleanup.
+    legacy_dash_alternate_bls="${entry_legacy_dash_alternate_bls_files[$index]}"
+    if [[ "$legacy_dash_alternate_bls" != "$alternate_bls" && -f "$legacy_dash_alternate_bls" ]]; then
+        rm -f -- "$legacy_dash_alternate_bls"
+        log "removed previous generated Bazzite filename: $(basename "$legacy_dash_alternate_bls")"
+    fi
     legacy_z_alternate_bls="${entry_legacy_z_alternate_bls_files[$index]}"
     if [[ "$legacy_z_alternate_bls" != "$alternate_bls" && -f "$legacy_z_alternate_bls" ]]; then
         rm -f -- "$legacy_z_alternate_bls"
