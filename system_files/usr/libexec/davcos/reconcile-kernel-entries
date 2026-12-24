@@ -230,11 +230,11 @@ for entry in "$bls_dir"/*.conf; do
         fail "default and alternate kernel releases unexpectedly match in $deployment_name"
 
     if [[ "$role" == "Current" ]]; then
-        default_title="DavCOS CachyOS Current ($default_release)"
-        alternate_title="DavCOS Bazzite Current ($alternate_release)"
+        default_title="DavCOS ($default_release)"
+        alternate_title="DavCOS ($alternate_release)"
     else
-        default_title="DavCOS Rollback CachyOS ($default_release)"
-        alternate_title="DavCOS Rollback Bazzite ($alternate_release)"
+        default_title="DavCOS Rollback ($default_release)"
+        alternate_title="DavCOS Rollback ($alternate_release)"
     fi
 
     current_serial_match=0
