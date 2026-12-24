@@ -71,6 +71,7 @@ else
 fi
 
 entries=()
+duplicate_alias_entries=()
 entry_options_lines=()
 entry_boot_checksums=()
 entry_deployment_checksums=()
@@ -149,6 +150,7 @@ for entry in "$bls_dir"/*.conf; do
         previous_serial_match="${deployment_entry_serial_matches[$deployment_key]}"
         if (( previous_serial_match == 1 || current_serial_match == 0 )); then
             log "skipping duplicate BLS alias for deployment $deployment_key: $(basename "$entry")"
+            duplicate_alias_entries+=("$entry")
             continue
         fi
         replace_duplicate=1
@@ -357,6 +359,29 @@ BLS
     log "reconciled OSTree deployment ${entry_deployment_checksums[$index]} (boot checksum ${entry_boot_checksums[$index]})"
     log "default entry: ${entry_default_titles[$index]}"
     log "alternate entry: ${entry_alternate_titles[$index]}"
+done
+
+# Keep OSTree-owned BLS files intact, but label duplicate aliases so
+# they are not mistaken for independent deployment/kernel choices.
+for duplicate_entry in "${duplicate_alias_entries[@]}"; do
+    temporary_duplicate="$(mktemp "$bls_dir/.davcos-alias.XXXXXX")"
+    if ! awk '
+        BEGIN { replaced = 0 }
+        /^title[[:space:]]/ && !replaced {
+            print "title DavCOS Duplicate OSTree Alias (same deployment)"
+            replaced = 1
+            next
+        }
+        { print }
+        END { if (!replaced) exit 3 }
+    ' "$duplicate_entry" > "$temporary_duplicate"; then
+        rm -f "$temporary_duplicate"
+        fail "could not label duplicate OSTree BLS alias: $duplicate_entry"
+    fi
+    chmod --reference="$duplicate_entry" "$temporary_duplicate"
+    chown --reference="$duplicate_entry" "$temporary_duplicate"
+    mv -f "$temporary_duplicate" "$duplicate_entry"
+    log "labelled duplicate OSTree BLS alias: $(basename "$duplicate_entry")"
 done
 
 if command -v restorecon >/dev/null 2>&1; then
