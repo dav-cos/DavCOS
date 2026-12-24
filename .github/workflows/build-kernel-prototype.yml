@@ -65,7 +65,7 @@ jobs:
           grep -Fqx '    if [[ "$record_index" == "0" && -z "${seen_index_zero_records[$deployment_key]:-}" ]]; then' system_files/usr/libexec/davcos/reconcile-kernel-entries
           grep -Fq 'known_deployments[$deployment_key]=1' system_files/usr/libexec/davcos/reconcile-kernel-entries
           grep -Fq 'deployment_entry_indices=()' system_files/usr/libexec/davcos/reconcile-kernel-entries
-          grep -Fq 'davcos-*|*-bazzite.conf) continue ;;' system_files/usr/libexec/davcos/reconcile-kernel-entries
+          grep -Fq 'davcos-*|*-bazzite.conf|*~bazzite.conf) continue ;;' system_files/usr/libexec/davcos/reconcile-kernel-entries
           grep -Fq 'deployment_entry_serial_matches=()' system_files/usr/libexec/davcos/reconcile-kernel-entries
           grep -Fq 'current_serial_match=0' system_files/usr/libexec/davcos/reconcile-kernel-entries
           grep -Fq 'deployment_entry_serial_matches[$deployment_key]="$current_serial_match"' system_files/usr/libexec/davcos/reconcile-kernel-entries
@@ -73,7 +73,7 @@ jobs:
           grep -Fq 'rm -f -- "$duplicate_entry"' system_files/usr/libexec/davcos/reconcile-kernel-entries
           ! grep -Fq 'seen_boot_checksums' system_files/usr/libexec/davcos/reconcile-kernel-entries
           ! grep -Fq 'deployment serial mismatch' system_files/usr/libexec/davcos/reconcile-kernel-entries
-          grep -Fqx '    alternate_bls="$bls_dir/${original_bls_name}-bazzite.conf"' system_files/usr/libexec/davcos/reconcile-kernel-entries
+          grep -Fqx '    alternate_bls="$bls_dir/${original_bls_name}~bazzite.conf"' system_files/usr/libexec/davcos/reconcile-kernel-entries
           grep -Fq 'entry_versions[$index]' system_files/usr/libexec/davcos/reconcile-kernel-entries
 
           # Regression fixture: OSTree can repeat deployment identities at
@@ -113,11 +113,18 @@ jobs:
           [[ "${fixture_index_zero[0]}" == "${fixture_pending[0]}" ]]
           # Generated Bazzite fallback BLS files must never be scanned as
           # OSTree-owned parent entries on a subsequent reconciliation.
-          case "ostree-1-bazzite.conf" in
-            davcos-*|*-bazzite.conf) fixture_skip_generated=1 ;;
+          case "ostree-1~bazzite.conf" in
+            davcos-*|*-bazzite.conf|*~bazzite.conf) fixture_skip_generated=1 ;;
             *) fixture_skip_generated=0 ;;
           esac
           [[ "$fixture_skip_generated" -eq 1 ]]
+          # Fedora GRUB uses descending rpmvercmp() filename order. Verify
+          # that the RPM tilde suffix places Bazzite after its CachyOS parent.
+          mapfile -t fixture_bls_order < <(
+            printf '%s\\n' ostree-2~bazzite.conf ostree-2.conf ostree-3~bazzite.conf ostree-3.conf |
+              sort -Vr
+          )
+          [[ "${fixture_bls_order[*]}" == "ostree-3.conf ostree-3~bazzite.conf ostree-2.conf ostree-2~bazzite.conf" ]]
 
           # Regression fixture: different OSTree boot-link serials can resolve
           # to the same deployment directory. Prefer the matching serial and
@@ -159,6 +166,7 @@ jobs:
           fixture_parent_version=2
           fixture_fallback_version=2
           [[ "$fixture_parent_version" == "$fixture_fallback_version" ]]
+          grep -Fq 'legacy_dash_alternate_bls="$bls_dir/${original_bls_name}-bazzite.conf"' system_files/usr/libexec/davcos/reconcile-kernel-entries
 
           ! grep -Eq -- '--booted|--pending' system_files/usr/libexec/davcos/reconcile-kernel-entries system_files/usr/libexec/davcos/reconcile-kernel-entries-after-finalize
           bash tests/test-spice-clipboard-bridge.sh
