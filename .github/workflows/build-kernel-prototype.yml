@@ -121,7 +121,7 @@ jobs:
           # Fedora GRUB uses descending rpmvercmp() filename order. Verify
           # that the RPM tilde suffix places Bazzite after its CachyOS parent.
           mapfile -t fixture_bls_order < <(
-            printf '%s\\n' ostree-2~bazzite.conf ostree-2.conf ostree-3~bazzite.conf ostree-3.conf |
+            printf '%s\n' ostree-2~bazzite.conf ostree-2.conf ostree-3~bazzite.conf ostree-3.conf |
               sort -Vr
           )
           [[ "${fixture_bls_order[*]}" == "ostree-3.conf ostree-3~bazzite.conf ostree-2.conf ostree-2~bazzite.conf" ]]
