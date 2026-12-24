@@ -86,44 +86,75 @@ The SPICE clipboard bridge still requires a SPICE display and the `com.redhat.sp
 
 ## Automatic BLS reconciliation
 
-The bootable prototype includes a shared reconciler invoked by both an OSTree finalization hook and a boot-time safety service. It creates a selectable Bazzite entry for every retained OSTree deployment represented by an original BLS entry:
+The bootable prototype includes a deployment-aware reconciler invoked by both an OSTree finalization hook and a boot-time safety service. Its design deliberately separates OSTree's deployment metadata from GRUB's complete kernel menu:
 
 - Runtime script: `system_files/usr/libexec/davcos/reconcile-kernel-entries`.
 - Boot-time systemd unit: `system_files/usr/lib/systemd/system/davcos-kernel-reconcile.service`.
+- Path watcher: `system_files/usr/lib/systemd/system/davcos-kernel-reconcile.path`.
 - Finalization helper: `system_files/usr/libexec/davcos/reconcile-kernel-entries-after-finalize`.
 - OSTree drop-in: `system_files/usr/lib/systemd/system/ostree-finalize-staged.service.d/10-davcos-kernel-reconcile.conf`.
-- The boot-time unit and OSTree drop-in are installed only in the kernel prototype; neither is enabled in the production images.
-- `Containerfile.kernel-prototype` checks that the script, unit, and enablement symlink are present.
-- The workflow runs `bash -n` against both kernel build scripts and the reconciler before building the image. It also checks the duplicate-BLS-alias regression: two boot-link serials resolving to one deployment must produce one entry, with the deployment-serial-matching BLS file preferred. A filename-order fixture verifies the RPM tilde convention used by Fedora GRUB.
+- These units and helpers are installed only in the kernel prototype; they are not enabled in the production images.
 
-For each original BLS entry, the service parses the exact `ostree=` argument and resolves the matching link under `/sysroot/ostree/boot.<n>/<stateroot>/<boot-checksum>/<serial>`. That link resolves to the corresponding deployment root under `/sysroot/ostree/deploy/<stateroot>/deploy/`. The boot checksum in the BLS argument is distinct from the deployment checksum in the deployment directory; the script validates the link rather than assuming they match.
+### OSTree source entries and deployment identity
 
-The reconciler reads both kernel trees from that deployment root. It validates the canonical CachyOS `vmlinuz` and initramfs, finds exactly one Bazzite `vmlinuz.alternate` and its matching `initramfs.img`, and copies the alternate artifacts into the same `/boot/ostree` directory referenced by the original BLS entry. It then writes a Bazzite BLS entry using the original OSTree filename plus the `~bazzite` suffix (for example, `ostree-1~bazzite.conf`), copies the exact original `options` line, and reuses the original BLS `version` field as metadata. Fedora GRUB orders BLS entries by filename with RPM version comparison (`rpmvercmp`), not by the BLS `version` or `sort-key` fields. The tilde suffix sorts the Bazzite fallback immediately after its CachyOS parent in the descending menu order. The reconciler excludes both new and legacy generated fallback names from input scanning and removes only the old `-bazzite`, `z-bazzite`, and checksum-based generated names for deployments it has successfully reconciled. The original entry's `title` alone is normalized according to deployment role obtained from `ostree admin status --json`. The pending deployment is Current when present; otherwise the deployment with OSTree `index: 0` is Current. All other retained deployments are Rollback. OSTree may report one `(stateroot, checksum, serial)` deployment identity in multiple status records; the reconciler deduplicates those records while retaining pending and index-0 role information. The `booted` flag never changes these roles. Alternate entries use the corresponding `DavCOS (Bazzite <release>)` or `DavCOS Rollback (Bazzite <release>)` title. The deployment checksum, stateroot, and serial from JSON are matched to the deployment directory resolved from the BLS symlink; the BLS boot checksum is never treated as the deployment checksum. The serial at the end of the BLS boot-link path is not required to match the deployment-directory serial: on the test system, both `.../<boot-checksum>/1` and `.../<boot-checksum>/0` resolve to the same `<deployment-checksum>.0` directory. The reconciler deduplicates these aliases by the resolved deployment identity and prefers the BLS entry whose boot-link serial matches the deployment-directory serial. It therefore generates only one Bazzite fallback entry for that deployment, using the canonical original BLS entry. The non-canonical OSTree BLS alias is removed only after the canonical parent entry and its Bazzite fallback have been published; it resolves to the same deployment directory and adds no independent boot choice.
+The reconciler reads original OSTree entries from the active `/boot/loader/entries/` directory (resolved through `/boot/loader`). It parses each exact `ostree=` argument and resolves the matching link under `/sysroot/ostree/boot.<n>/<stateroot>/<boot-checksum>/<serial>`. The link resolves to the actual deployment directory under `/sysroot/ostree/deploy/<stateroot>/deploy/`; the boot checksum is not assumed to equal the deployment checksum.
 
-The reconciler processes all retained deployments represented by original BLS entries, not just the running deployment. With the current and rollback deployments both retained, it generates two Bazzite fallback entries and normalizes the current CachyOS title and prefixes the rollback deployment's CachyOS and Bazzite entries with `DavCOS Rollback`: four entries in total. Each additional retained deployment represented by a valid OSTree BLS link receives the same pair of kernel choices. Stale original entries whose deployment link no longer exists are skipped; broken links and ambiguous kernel layouts cause a fail-closed error.
+Deployment roles come from `ostree admin status --json`: a unique pending deployment is Current; otherwise deployment index 0 is Current. Other retained deployments are Rollback. Repeated status records are deduplicated by `(stateroot, checksum, serial)`, while pending and index-0 roles are preserved. If multiple boot-link serials resolve to the same deployment directory, the reconciler creates only one kernel pair and prefers the BLS source whose link serial matches the deployment-directory serial. It does not delete OSTree-owned source entries or boot links.
 
-Before writing BLS entries, the script preflights the total size of all alternate artifacts that need copying and checks free space on `/boot`, preserving a 32 MiB reserve. It copies all kernel/initramfs pairs before changing any BLS file, so a failed copy cannot publish a BLS entry pointing to a partial artifact. The script does not delete stale DavCOS entries or kernel files.
+For every resolved deployment, the reconciler validates the canonical CachyOS kernel and initramfs, finds exactly one Bazzite `vmlinuz.alternate` and its matching `initramfs.img`, and copies the alternate artifacts into the same `/boot/ostree` deployment directory referenced by the source entry. The original OSTree BLS file receives only a normalized title:
+- `DavCOS CachyOS Current (<release>)`
+- `DavCOS Rollback CachyOS (<release>)`
 
-The boot-time service runs with `PrivateMounts=yes`. A companion `davcos-kernel-reconcile.path` unit watches both `/boot/loader.0/entries` and `/boot/loader.1/entries`, because OSTree swaps the active bootversion between those directories. This catches BLS changes from deployment operations such as `ostree admin undeploy`, which do not invoke `ostree-finalize-staged.service`. The triggered service includes a two-second settling delay before reconciliation. The reconciler compares generated BLS content before atomic replacement; once the menu is correct, its own writes produce no further directory changes and the path unit settles. The finalization helper requires `SERVICE_RESULT=success` and does not require `EXIT_CODE` or `EXIT_STATUS`, because those variables may be unset for the `RemainAfterExit=yes` oneshot unit. It invokes the same latest-deployment reconciler through `unshare --mount --propagation private`; this keeps `/boot` remounts out of the host mount namespace without changing the OSTree unit's mount settings. The reconciler refuses to operate unless `/boot` is a separate mount point, temporarily changes it to read-write inside its private namespace, and restores its original read-only state. It does not regenerate GRUB configuration or change the default kernel.
+Its original `options`, `linux`, `initrd`, and other metadata are preserved.
 
-The `ExecStopPost` hook runs after `ostree admin finalize-staged` has successfully created the next deployment's BLS entry. It invokes `/usr/bin/bash /usr/libexec/davcos/reconcile-kernel-entries-after-finalize`; the helper launches the reconciler without a role selector. Both the hook and boot-time unit label the pending deployment Current when present, otherwise OSTree deployment index 0 Current. Manually booting a rollback deployment therefore never changes the deployment labels. The reconciler creates both kernel choices before the next GRUB menu is displayed. BLS filenames are ordered as CachyOS then Bazzite for each deployment, with Current before Rollback. Explicit Bash invocation resolved the `203/EXEC` failure seen with direct systemd execution and has been exercised successfully in the disposable VM after a staged update was finalized. Complete update/reboot/rollback testing and automatic stale-entry cleanup remain outstanding; cleanup stays out of scope until OSTree retention and pruning behavior has been validated.
+### Separate GRUB BLS directory
+
+The prototype does not place Bazzite fallback entries in OSTree's `/boot/loader/entries/` directory. That caused OSTree to treat alternate-kernel BLS files as additional deployment records. Instead, the reconciler publishes a complete menu under:
+
+```text
+/boot/grub2/davcos-entries/
+```
+
+It sets the GRUB environment variable to the boot-device-relative directory:
+
+```bash
+sudo grub2-editenv /boot/grub2/grubenv list
+# blsdir=grub2/davcos-entries
+```
+
+Fedora GRUB's `blscfg` uses `blsdir` to select the BLS directory relative to the boot device. OSTree continues to create and maintain its own entries under `/boot/loader/entries/`, while GRUB reads only the DavCOS directory. This keeps menu-only alternatives outside OSTree's deployment discovery.
+
+The GRUB directory contains a CachyOS and Bazzite entry for each retained deployment. Generated titles follow the agreed naming:
+- `DavCOS CachyOS Current (<release>)`
+- `DavCOS Bazzite Current (<release>)`
+- `DavCOS Rollback CachyOS (<release>)`
+- `DavCOS Rollback Bazzite (<release>)`
+
+Numeric filename keys encode deployment order independently of OSTree's original entry numbers. The Current deployment receives the highest key; Rollback deployments follow in OSTree index order. Each Bazzite filename appends `~bazzite` to its CachyOS counterpart. Fedora GRUB sorts BLS filenames with RPM version comparison (`rpmvercmp`), not the BLS `version` or `sort-key` fields; the tilde suffix therefore places each Bazzite entry immediately after its CachyOS counterpart in descending menu order. The original BLS `version` metadata and exact `options` line are copied into both generated entries.
+
+The directory is staged in full and then swapped into place. An ownership marker prevents DavCOS from replacing an unrelated directory. The reconciler updates `grubenv` only when the `blsdir` value differs, so its own path-watch event settles after one additional run. After the new directory and `blsdir` are published, it removes only legacy DavCOS fallback filenames from OSTree's directory: `davcos-*.conf`, `*-bazzite.conf`, and `*~bazzite.conf`. It does not remove original OSTree entries, stale deployment artifacts, or unrelated files.
+
+### Service lifecycle and safety
+
+The path unit watches both `/boot/loader.0/entries` and `/boot/loader.1/entries`, covering OSTree's bootversion swaps and operations such as `ostree admin undeploy`. It also watches `/boot/grub2/grubenv`, so a changed GRUB BLS directory selection triggers reconciliation. The service waits two seconds for the OSTree bootloader transaction to settle.
+
+The finalization helper requires `SERVICE_RESULT=success` and invokes the reconciler through `unshare --mount --propagation private`. The service uses `PrivateMounts=yes`; the reconciler refuses to run unless `/boot` is a separate mount point, temporarily remounts it read-write only inside its private mount namespace, and restores its original read-only state. It preflights the required alternate-artifact space and preserves a 32 MiB reserve. It does not regenerate `grub.cfg`, invoke `grub2-mkconfig`, or replace bootupd, shim, or GRUB.
 
 ### VM validation checklist
 
 After installing the updated immutable prototype image in a disposable UEFI/Secure Boot VM:
 
 1. Confirm `systemctl status davcos-kernel-reconcile.service` reports a successful run.
-2. Confirm the newest deployment is titled `DavCOS (CachyOS <release>)` even if a rollback deployment is currently booted; the older deployment is titled `DavCOS Rollback (CachyOS <release>)`. Both original entries must retain their original `options`, `linux`, and `initrd` directives.
-3. Confirm one `ostree-<index>-bazzite.conf` exists for each retained deployment and each uses the exact `options` line from its corresponding original entry. Confirm GRUB order is Current CachyOS, Current Bazzite, Rollback CachyOS, Rollback Bazzite.
-4. Confirm each Bazzite kernel and initramfs comes from the same deployment root as its corresponding CachyOS kernel.
-5. Confirm `findmnt /boot` reports read-only in the host namespace after the service completes.
-6. Select the Bazzite entry for the current deployment in GRUB and confirm `uname -r` reports the Bazzite release while `bootc status` identifies the current deployment.
-7. Select the Bazzite entry for the rollback deployment and confirm `bootc status` identifies the rollback deployment.
-8. Run `sudo bootc upgrade` and confirm `ostree admin status --json` reports exactly one `pending: true` deployment.
-9. For a controlled test, stop `ostree-finalize-staged.service` and confirm `ExecStop` succeeds. Inspect the journal for the DavCOS post-stop hook. Before rebooting, verify that both the pending deployment and the previous booted deployment have CachyOS and Bazzite entries, with the pending deployment labeled primary and the previous deployment labeled rollback.
-10. Confirm `findmnt /boot` still reports read-only in the host namespace, reboot, and verify that the new deployment and both kernel choices boot correctly. Test rollback afterwards.
+2. Confirm `grub2-editenv /boot/grub2/grubenv list` reports `blsdir=grub2/davcos-entries`.
+3. Confirm `/boot/grub2/davcos-entries/` contains exactly two entries per retained deployment and that their titles and ordering are Current CachyOS, Current Bazzite, Rollback CachyOS, Rollback Bazzite.
+4. Confirm `/boot/loader/entries/` contains only OSTree-owned entries and no generated DavCOS Bazzite fallback files. Original OSTree entries must retain their exact `options`, `linux`, and `initrd` directives; only their titles are normalized.
+5. Confirm `ostree admin status --json` does not gain additional deployment records as a result of the Bazzite menu entries.
+6. Select the Bazzite entry for Current and confirm `uname -r` reports the Bazzite release while `bootc status` identifies the Current deployment.
+7. Select the Bazzite entry for Rollback and confirm `bootc status` identifies the Rollback deployment.
+8. Confirm `findmnt /boot` reports read-only in the host namespace after reconciliation.
+9. Run `sudo bootc upgrade`; confirm the pending deployment is labeled Current in both kernel choices before reboot. Reboot and test both kernels, then test rollback and deployment pruning.
 
-Do not test automatic stale-entry cleanup yet. The service deliberately leaves stale DavCOS entries and artifacts untouched until OSTree retention and pruning behavior has been validated.
+Do not test automatic stale kernel-artifact cleanup yet. The reconciler deliberately leaves those artifacts untouched until OSTree retention, rollback, and garbage-collection behavior has been validated.
 
 ## Finalization hook CI assertion
 
