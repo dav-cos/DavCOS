@@ -7,6 +7,8 @@ ConditionPathExists=/usr/share/davcos/kernel-prototype.txt
 
 [Service]
 Type=oneshot
+# Let OSTree finish its bootloader transaction before reading the BLS directory.
+ExecStartPre=/usr/bin/sleep 2
 ExecStart=/usr/bin/bash /usr/libexec/davcos/reconcile-kernel-entries
 TimeoutStartSec=180
 PrivateMounts=yes
