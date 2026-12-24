@@ -125,6 +125,7 @@ jobs:
           declare -A fixture_entry_indices=() fixture_entry_serial_matches=()
           fixture_entry_count=0
           fixture_selected_entry=""
+          fixture_duplicate_aliases=()
           for fixture_pair in "ostree-1.conf|1|0" "ostree-2.conf|0|0"; do
             IFS='|' read -r fixture_entry fixture_link_serial fixture_deployment_serial <<<"$fixture_pair"
             fixture_key="default/6aa6f3fffe7cd4135943ff525753238d8646f339f901fb7c38f24a7c6b2358fc.${fixture_deployment_serial}"
