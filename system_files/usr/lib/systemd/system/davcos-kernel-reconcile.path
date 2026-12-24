@@ -1,5 +1,5 @@
 [Unit]
-Description=Watch OSTree BLS entries and reconcile DavCOS kernel choices
+Description=Watch OSTree BLS and GRUB state for DavCOS kernel choices
 Documentation=https://github.com/dav-cos/DavCOS/blob/dev/docs/KERNEL-BOOT-ARCHITECTURE.md
 After=local-fs.target ostree-remount.service
 ConditionPathExists=/usr/share/davcos/kernel-prototype.txt
