@@ -102,8 +102,8 @@ The reconciler reads original OSTree entries from the active `/boot/loader/entri
 Deployment roles come from `ostree admin status --json`: a unique pending deployment is Current; otherwise deployment index 0 is Current. Other retained deployments are Rollback. Repeated status records are deduplicated by `(stateroot, checksum, serial)`, while pending and index-0 roles are preserved. If multiple boot-link serials resolve to the same deployment directory, the reconciler creates only one kernel pair and prefers the BLS source whose link serial matches the deployment-directory serial. It does not delete OSTree-owned source entries or boot links.
 
 For every resolved deployment, the reconciler validates the canonical CachyOS kernel and initramfs, finds exactly one Bazzite `vmlinuz.alternate` and its matching `initramfs.img`, and copies the alternate artifacts into the same `/boot/ostree` deployment directory referenced by the source entry. The original OSTree BLS file receives only a normalized title:
-- `DavCOS CachyOS Current (<release>)`
-- `DavCOS Rollback CachyOS (<release>)`
+- `DavCOS (<CachyOS release>)`
+- `DavCOS Rollback (<CachyOS release>)`
 
 Its original `options`, `linux`, `initrd`, and other metadata are preserved.
 
@@ -126,9 +126,9 @@ Fedora GRUB's `blscfg` uses `blsdir` to select the BLS directory relative to the
 
 The GRUB directory contains a CachyOS and Bazzite entry for each retained deployment. Generated titles follow the agreed naming:
 - `DavCOS CachyOS Current (<release>)`
-- `DavCOS Bazzite Current (<release>)`
+- `DavCOS (<Bazzite release>)`
 - `DavCOS Rollback CachyOS (<release>)`
-- `DavCOS Rollback Bazzite (<release>)`
+- `DavCOS Rollback (<Bazzite release>)`
 
 Numeric filename keys encode deployment order independently of OSTree's original entry numbers. The Current deployment receives the highest key; Rollback deployments follow in OSTree index order. Each Bazzite filename appends `~bazzite` to its CachyOS counterpart. Fedora GRUB sorts BLS filenames with RPM version comparison (`rpmvercmp`), not the BLS `version` or `sort-key` fields; the tilde suffix therefore places each Bazzite entry immediately after its CachyOS counterpart in descending menu order. The original BLS `version` metadata and exact `options` line are copied into both generated entries.
 
