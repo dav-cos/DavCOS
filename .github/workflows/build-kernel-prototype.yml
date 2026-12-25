@@ -76,7 +76,6 @@ jobs:
           ! grep -Fq 'deployment serial mismatch' system_files/usr/libexec/davcos/reconcile-kernel-entries
           grep -Fq 'grub_bls_directory="grub2/davcos-entries"' system_files/usr/libexec/davcos/reconcile-kernel-entries
           grep -Fq '"$grub2_editenv" "$grubenv" set "blsdir=$grub_bls_directory"' system_files/usr/libexec/davcos/reconcile-kernel-entries
-          grep -Fq 'default_bls_name="davcos-${sort_key}-cachyos.conf"' system_files/usr/libexec/davcos/reconcile-kernel-entries
           grep -Fq 'default_bls_name="davcos-${default_sort_key}-cachyos.conf"' system_files/usr/libexec/davcos/reconcile-kernel-entries
           grep -Fq 'alternate_bls_name="davcos-${alternate_sort_key}-bazzite.conf"' system_files/usr/libexec/davcos/reconcile-kernel-entries
           grep -Fq 'default_title="DavCOS (CachyOS $default_release)"' system_files/usr/libexec/davcos/reconcile-kernel-entries
