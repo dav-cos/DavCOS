@@ -111,7 +111,6 @@ entry_default_titles=()
 entry_alternate_titles=()
 entry_default_bls_names=()
 entry_alternate_bls_names=()
-entry_sort_ranks=()
 source_entries=()
 source_titles=()
 declare -A deployment_entry_indices=()
@@ -177,12 +176,14 @@ for entry in "$bls_dir"/*.conf; do
 
     if [[ "$deployment_key" == "$primary_deployment_key" ]]; then
         role="Current"
-        sort_rank=999999
+        default_sort_rank=999999
+        alternate_sort_rank=999998
     else
         role="Rollback"
         first_index="${deployment_first_indices[$deployment_key]}"
-        (( first_index < 999998 )) || fail "OSTree deployment index is too large to construct a GRUB sort key"
-        sort_rank=$((999998 - first_index))
+        (( first_index < 499998 )) || fail "OSTree deployment index is too large to construct GRUB sort keys"
+        default_sort_rank=$((999997 - (first_index * 2)))
+        alternate_sort_rank=$((default_sort_rank - 1))
     fi
 
     default_kernel_paths=()
@@ -230,11 +231,11 @@ for entry in "$bls_dir"/*.conf; do
         fail "default and alternate kernel releases unexpectedly match in $deployment_name"
 
     if [[ "$role" == "Current" ]]; then
-        default_title="DavCOS ($default_release)"
-        alternate_title="DavCOS ($alternate_release)"
+        default_title="DavCOS (CachyOS $default_release)"
+        alternate_title="DavCOS (Bazzite $alternate_release)"
     else
-        default_title="DavCOS Rollback ($default_release)"
-        alternate_title="DavCOS Rollback ($alternate_release)"
+        default_title="DavCOS Rollback (CachyOS $default_release)"
+        alternate_title="DavCOS Rollback (Bazzite $alternate_release)"
     fi
 
     current_serial_match=0
@@ -255,9 +256,10 @@ for entry in "$bls_dir"/*.conf; do
         deployment_entry_indices[$deployment_key]="$entry_index"
     fi
 
-    printf -v sort_key '%06d' "$sort_rank"
-    default_bls_name="davcos-${sort_key}-cachyos.conf"
-    alternate_bls_name="davcos-${sort_key}-cachyos~bazzite.conf"
+    printf -v default_sort_key '%06d' "$default_sort_rank"
+    printf -v alternate_sort_key '%06d' "$alternate_sort_rank"
+    default_bls_name="davcos-${default_sort_key}-cachyos.conf"
+    alternate_bls_name="davcos-${alternate_sort_key}-bazzite.conf"
 
     source_entries+=("$entry")
     source_titles+=("$default_title")
@@ -276,7 +278,6 @@ for entry in "$bls_dir"/*.conf; do
     entry_alternate_titles[$entry_index]="$alternate_title"
     entry_default_bls_names[$entry_index]="$default_bls_name"
     entry_alternate_bls_names[$entry_index]="$alternate_bls_name"
-    entry_sort_ranks[$entry_index]="$sort_rank"
     deployment_entry_serial_matches[$deployment_key]="$current_serial_match"
 done
 
