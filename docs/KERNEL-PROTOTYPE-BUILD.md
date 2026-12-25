@@ -125,12 +125,12 @@ sudo grub2-editenv /boot/grub2/grubenv list
 Fedora GRUB's `blscfg` uses `blsdir` to select the BLS directory relative to the boot device. OSTree continues to create and maintain its own entries under `/boot/loader/entries/`, while GRUB reads only the DavCOS directory. This keeps menu-only alternatives outside OSTree's deployment discovery.
 
 The GRUB directory contains a CachyOS and Bazzite entry for each retained deployment. Generated titles follow the agreed naming:
-- `DavCOS CachyOS Current (<release>)`
-- `DavCOS (<Bazzite release>)`
-- `DavCOS Rollback CachyOS (<release>)`
-- `DavCOS Rollback (<Bazzite release>)`
+- `DavCOS (CachyOS <release>)`
+- `DavCOS (Bazzite <release>)`
+- `DavCOS Rollback (CachyOS <release>)`
+- `DavCOS Rollback (Bazzite <release>)`
 
-Numeric filename keys encode deployment order independently of OSTree's original entry numbers. The Current deployment receives the highest key; Rollback deployments follow in OSTree index order. Each Bazzite filename appends `~bazzite` to its CachyOS counterpart. Fedora GRUB sorts BLS filenames with RPM version comparison (`rpmvercmp`), not the BLS `version` or `sort-key` fields; the tilde suffix therefore places each Bazzite entry immediately after its CachyOS counterpart in descending menu order. The original BLS `version` metadata and exact `options` line are copied into both generated entries.
+Every generated entry receives a distinct, fixed-width numeric filename prefix. GRUB's descending BLS filename ordering therefore produces Current CachyOS first, Current Bazzite second, then each Rollback deployment's CachyOS and Bazzite entries in OSTree index order. The scheme does not depend on the RPM tilde comparison or on BLS `version`/`sort-key` metadata. The original BLS `version` metadata and exact `options` line are copied into both generated entries.
 
 The directory is staged in full and then swapped into place. An ownership marker prevents DavCOS from replacing an unrelated directory. The reconciler updates `grubenv` only when the `blsdir` value differs, so its own path-watch event settles after one additional run. After the new directory and `blsdir` are published, it removes only legacy DavCOS fallback filenames from OSTree's directory: `davcos-*.conf`, `*-bazzite.conf`, and `*~bazzite.conf`. It does not remove original OSTree entries, stale deployment artifacts, or unrelated files.
 
