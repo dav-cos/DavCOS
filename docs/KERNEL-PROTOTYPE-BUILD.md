@@ -51,7 +51,7 @@ The expected Git mode for each helper is `100755`. Keep the Containerfile's expl
 The failed run completed the following preliminary checks successfully:
 
 - Shell syntax validation with `bash -n`.
-- Download and SHA-256 verification of the public MOK certificate.
+- Public MOK certificate retrieval with retries for transient network failures, a GitHub Contents API fallback, and SHA-256 verification.
 - Validation that the CI-provided private key matches the public certificate.
 
 The image build itself failed before running the script. Consequently:
