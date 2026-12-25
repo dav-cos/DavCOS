@@ -122,7 +122,7 @@ jobs:
           [[ "${fixture_index_zero[0]}" == "${fixture_pending[0]}" ]]
           # Generated Bazzite fallback BLS files must never be scanned as
           # OSTree-owned parent entries on a subsequent reconciliation.
-          case "ostree-1~bazzite.conf" in
+          case "davcos-999998-bazzite.conf" in
             davcos-*|*-bazzite.conf|*~bazzite.conf) fixture_skip_generated=1 ;;
             *) fixture_skip_generated=0 ;;
           esac
@@ -131,10 +131,10 @@ jobs:
           # numeric filename keys define every menu position without relying
           # on RPM tilde ordering or BLS version/sort-key metadata.
           mapfile -t fixture_bls_order < <(
-            printf '%s\n' davcos-999996-bazzite.conf davcos-999997-cachyos.conf davcos-999998-bazzite.conf davcos-999999-cachyos.conf |
+            printf '%s\n' davcos-999994-bazzite.conf davcos-999995-cachyos.conf davcos-999998-bazzite.conf davcos-999999-cachyos.conf |
               sort -Vr
           )
-          [[ "${fixture_bls_order[*]}" == "davcos-999999-cachyos.conf davcos-999998-bazzite.conf davcos-999997-cachyos.conf davcos-999996-bazzite.conf" ]]
+          [[ "${fixture_bls_order[*]}" == "davcos-999999-cachyos.conf davcos-999998-bazzite.conf davcos-999995-cachyos.conf davcos-999994-bazzite.conf" ]]
 
           # Regression fixture: different OSTree boot-link serials can resolve
           # to the same deployment directory. Prefer the matching serial and
