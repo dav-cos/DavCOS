@@ -77,11 +77,12 @@ jobs:
           grep -Fq 'grub_bls_directory="grub2/davcos-entries"' system_files/usr/libexec/davcos/reconcile-kernel-entries
           grep -Fq '"$grub2_editenv" "$grubenv" set "blsdir=$grub_bls_directory"' system_files/usr/libexec/davcos/reconcile-kernel-entries
           grep -Fq 'default_bls_name="davcos-${sort_key}-cachyos.conf"' system_files/usr/libexec/davcos/reconcile-kernel-entries
-          grep -Fq 'alternate_bls_name="davcos-${sort_key}-cachyos~bazzite.conf"' system_files/usr/libexec/davcos/reconcile-kernel-entries
-          grep -Fq 'default_title="DavCOS ($default_release)"' system_files/usr/libexec/davcos/reconcile-kernel-entries
-          grep -Fq 'alternate_title="DavCOS ($alternate_release)"' system_files/usr/libexec/davcos/reconcile-kernel-entries
-          grep -Fq 'default_title="DavCOS Rollback ($default_release)"' system_files/usr/libexec/davcos/reconcile-kernel-entries
-          grep -Fq 'alternate_title="DavCOS Rollback ($alternate_release)"' system_files/usr/libexec/davcos/reconcile-kernel-entries
+          grep -Fq 'default_bls_name="davcos-${default_sort_key}-cachyos.conf"' system_files/usr/libexec/davcos/reconcile-kernel-entries
+          grep -Fq 'alternate_bls_name="davcos-${alternate_sort_key}-bazzite.conf"' system_files/usr/libexec/davcos/reconcile-kernel-entries
+          grep -Fq 'default_title="DavCOS (CachyOS $default_release)"' system_files/usr/libexec/davcos/reconcile-kernel-entries
+          grep -Fq 'alternate_title="DavCOS (Bazzite $alternate_release)"' system_files/usr/libexec/davcos/reconcile-kernel-entries
+          grep -Fq 'default_title="DavCOS Rollback (CachyOS $default_release)"' system_files/usr/libexec/davcos/reconcile-kernel-entries
+          grep -Fq 'alternate_title="DavCOS Rollback (Bazzite $alternate_release)"' system_files/usr/libexec/davcos/reconcile-kernel-entries
           grep -Fq 'entry_versions[$index]' system_files/usr/libexec/davcos/reconcile-kernel-entries
 
           # Regression fixture: OSTree can repeat deployment identities at
@@ -126,14 +127,14 @@ jobs:
             *) fixture_skip_generated=0 ;;
           esac
           [[ "$fixture_skip_generated" -eq 1 ]]
-          # GRUB reads the isolated DavCOS BLS directory. Numeric role keys
-          # guarantee Current before Rollback; RPM tilde keeps each Bazzite
-          # fallback immediately after its CachyOS counterpart.
+          # GRUB reads the isolated DavCOS BLS directory. Distinct descending
+          # numeric filename keys define every menu position without relying
+          # on RPM tilde ordering or BLS version/sort-key metadata.
           mapfile -t fixture_bls_order < <(
-            printf '%s\n' davcos-999997-cachyos~bazzite.conf davcos-999997-cachyos.conf davcos-999999-cachyos~bazzite.conf davcos-999999-cachyos.conf |
+            printf '%s\n' davcos-999996-bazzite.conf davcos-999997-cachyos.conf davcos-999998-bazzite.conf davcos-999999-cachyos.conf |
               sort -Vr
           )
-          [[ "${fixture_bls_order[*]}" == "davcos-999999-cachyos.conf davcos-999999-cachyos~bazzite.conf davcos-999997-cachyos.conf davcos-999997-cachyos~bazzite.conf" ]]
+          [[ "${fixture_bls_order[*]}" == "davcos-999999-cachyos.conf davcos-999998-bazzite.conf davcos-999997-cachyos.conf davcos-999996-bazzite.conf" ]]
 
           # Regression fixture: different OSTree boot-link serials can resolve
           # to the same deployment directory. Prefer the matching serial and
