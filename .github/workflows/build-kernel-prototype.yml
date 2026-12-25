@@ -205,9 +205,18 @@ jobs:
             exit 1
           fi
 
-          curl --fail --silent --show-error --location \
-            https://raw.githubusercontent.com/dav-cos/davcos-trust/main/mok/MOK.der \
-            --output "${CERT_FILE}"
+          CERT_RAW_URL="https://raw.githubusercontent.com/dav-cos/davcos-trust/main/mok/MOK.der"
+          CERT_API_URL="https://api.github.com/repos/dav-cos/davcos-trust/contents/mok/MOK.der?ref=main"
+
+          if ! curl --fail --silent --show-error --location \
+            --retry 5 --retry-all-errors --retry-delay 2 --retry-max-time 60 \
+            "${CERT_RAW_URL}" --output "${CERT_FILE}"; then
+            echo "Raw GitHub certificate download failed; trying the GitHub Contents API." >&2
+            curl --fail --silent --show-error --location \
+              --retry 5 --retry-all-errors --retry-delay 2 --retry-max-time 60 \
+              -H "Accept: application/vnd.github.raw" \
+              "${CERT_API_URL}" --output "${CERT_FILE}"
+          fi
           printf '%s  %s\n' \
             '0640b7985466f922680680aca26deb9af1c01a25dd3ff8ad242333f8d86a95dd' \
             "${CERT_FILE}" | sha256sum --check --status
