@@ -102,8 +102,8 @@ The reconciler reads original OSTree entries from the active `/boot/loader/entri
 Deployment roles come from `ostree admin status --json`: a unique pending deployment is Current; otherwise deployment index 0 is Current. Other retained deployments are Rollback. Repeated status records are deduplicated by `(stateroot, checksum, serial)`, while pending and index-0 roles are preserved. If multiple boot-link serials resolve to the same deployment directory, the reconciler creates only one kernel pair and prefers the BLS source whose link serial matches the deployment-directory serial. It does not delete OSTree-owned source entries or boot links.
 
 For every resolved deployment, the reconciler validates the canonical CachyOS kernel and initramfs, finds exactly one Bazzite `vmlinuz.alternate` and its matching `initramfs.img`, and copies the alternate artifacts into the same `/boot/ostree` deployment directory referenced by the source entry. The original OSTree BLS file receives only a normalized title:
-- `DavCOS (<CachyOS release>)`
-- `DavCOS Rollback (<CachyOS release>)`
+- `DavCOS (CachyOS <release>)`
+- `DavCOS Rollback (CachyOS <release>)`
 
 Its original `options`, `linux`, `initrd`, and other metadata are preserved.
 
