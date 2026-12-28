@@ -24,7 +24,7 @@ The optional kernel-only validation image is defined by `Containerfile.kernel-pr
 
 The boot-time reconciler and additive OSTree finalization hook are enabled in both production variants. The path unit watches both versioned OSTree BLS directories and `/boot/grub2/grubenv`; changes trigger a check that restores `blsdir=/grub2/davcos-entries` if needed. The service uses a private mount namespace to preserve the host's read-only `/boot` state. See [kernel and NVIDIA build notes](KERNEL-PROTOTYPE-BUILD.md) for the detailed build and validation procedure.
 
-All regular runtime helpers under `system_files/usr/libexec/davcos/` must retain Git mode `100755`. The prototype workflow checks every helper for executable permissions and runs Bash syntax validation before the image build.
+All regular runtime helpers under `system_files/usr/libexec/davcos/` must retain Git mode `100755`. The production workflow runs `just check` to verify every helper's executable bit and Bash syntax before either image is built. The manual kernel-only workflow retains additional deployment-reconciler regression assertions.
 
 ## Validated image-side kernel layout
 

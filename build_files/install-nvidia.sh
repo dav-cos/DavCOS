@@ -77,8 +77,8 @@ install -o root -g root -m 0644 "$MOK_CERT_DER" "$AKMODS_PUBLIC_CERT"
 
 runuser -u akmods -- test -r "$AKMODS_PRIVATE_KEY"
 runuser -u akmods -- test -r "$AKMODS_PUBLIC_CERT"
-openssl x509 -inform DER -in "$AKMODS_PUBLIC_CERT" -noout -subject |
-    grep -Fq "CN = $EXPECTED_SIGNER"
+openssl x509 -inform DER -in "$AKMODS_PUBLIC_CERT" -noout -subject -nameopt RFC2253 |
+    grep -Fq "CN=$EXPECTED_SIGNER"
 
 verify_module() {
     local kernel_release="$1"
