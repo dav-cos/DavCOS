@@ -14,7 +14,7 @@ Both use `ghcr.io/ublue-os/bazzite-dx:stable`. The NVIDIA image does **not** use
 
 The NVIDIA production variant now installs RPM Fusion's akmod-nvidia and userspace driver packages. The build forces the Open Kernel Module source for Blackwell, compiles modules against both the CachyOS and retained Bazzite kernel development trees, signs them with the DavCOS MOK, and rebuilds both initramfs images.
 
-The CachyOS kernel and RPM Fusion NVIDIA Open Kernel Module procedures have passed isolated build validation and are now wired into the production Containerfile and Containerfile.nvidia on dev. The optional kernel-only validation image remains available through a manual workflow for troubleshooting. See [Kernel and boot architecture](KERNEL-BOOT-ARCHITECTURE.md).
+The CachyOS kernel and RPM Fusion NVIDIA Open Kernel Module procedures passed isolated build validation and are now integrated into the production Containerfile and Containerfile.nvidia on dev. See [Kernel and boot architecture](KERNEL-BOOT-ARCHITECTURE.md) and [Kernel and NVIDIA build notes](KERNEL-BUILD.md).
 
 ## Local builds
 
@@ -101,7 +101,7 @@ Remaining validation is limited to:
 2. Test deployment update, rollback, and pruning behavior.
 3. Validate the BTRFS subvolume layout, snapshots, and rollback behavior before promoting stable.
 
-The production image workflow publishes the AMD and NVIDIA variants from `dev` under the `develop` tag. The separate kernel-only prototype workflow is no longer required and has been retired.
+The production image workflow publishes the AMD and NVIDIA variants from `dev` under the `develop` tag.
 
 ## Live ISO
 
@@ -218,7 +218,7 @@ The isolated CachyOS test completed successfully and established that:
 2. Both the CachyOS kernel image and the retained Bazzite DX kernel image can be signed with the DavCOS MOK and verified with `sbverify`.
 3. Moving the Bazzite kernel image to `vmlinuz.alternate` leaves CachyOS as the sole canonical `vmlinuz` under `/usr/lib/modules`, satisfying the tested bootc image layout.
 4. The expected initramfs files can be generated and retained beside their respective module trees.
-5. `bootc container lint` completes. The isolated build reports three non-blocking warnings concerning runtime-only directories, log files, and files under `/var` without tmpfiles metadata; these require review when the procedure is adapted for production.
+5. `bootc container lint` completed during isolated validation. It reported three non-blocking warnings concerning runtime-only directories, log files, and files under `/var` without tmpfiles metadata; these remain items to review independently of the successful production build.
 
 The test also identified the Bazzite root-home layout used during image builds: `/root` can be a symlink to `/var/roothome`, while the target is absent in a freshly extracted OCI build root. Creating `/var/roothome` with restrictive permissions before the kernel RPM transaction prevents the dracut `/root` copy error.
 
