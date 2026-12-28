@@ -19,20 +19,14 @@ bls_dir="${loader_root}/entries"
 [[ -d /sysroot/ostree ]] || fail "OSTree metadata is unavailable under /sysroot"
 
 grub_dir=/boot/grub2
-# Fedora's UEFI GRUB configuration loads config_directory/grubenv before
-# falling back to $prefix/grubenv. Keep the environment block synchronized
-# with the one the firmware-loaded GRUB configuration actually reads.
-if [[ -d /sys/firmware/efi ]]; then
-    efi_mount=/boot/efi
-    efi_grub_dir="$efi_mount/EFI/fedora"
-    mountpoint -q "$efi_mount" || fail "the EFI System Partition is not mounted at $efi_mount"
-    [[ -d "$efi_grub_dir" ]] || fail "Fedora GRUB EFI directory is missing: $efi_grub_dir"
-    grubenv="$efi_grub_dir/grubenv"
-else
-    grubenv="$grub_dir/grubenv"
-fi
+# The validated UEFI installation reads its persistent GRUB environment block
+# from /boot/grub2/grubenv. Keep this location consistent across boot modes.
+grubenv="$grub_dir/grubenv"
 grub_entries_dir="$grub_dir/davcos-entries"
-grub_bls_directory="grub2/davcos-entries"
+# GRUB resolves blsdir from the boot device. The leading slash is required
+# for this directory to be resolved from the boot filesystem root.
+grub_bls_directory="/grub2/davcos-entries"
+legacy_grub_bls_directory="grub2/davcos-entries"
 grub2_editenv="$(command -v grub2-editenv || true)"
 [[ -n "$grub2_editenv" ]] || fail "grub2-editenv is not installed"
 [[ -d "$grub_dir" && -f "$grubenv" ]] || fail "GRUB configuration directory or environment block is missing"
@@ -42,7 +36,8 @@ if [[ -e "$grub_entries_dir" ]]; then
 fi
 current_blsdir="$("$grub2_editenv" "$grubenv" list | sed -n 's/^blsdir=//p')"
 if [[ -n "$current_blsdir" && "$current_blsdir" != "loader/entries" && \
-      "$current_blsdir" != "$grub_bls_directory" ]]; then
+      "$current_blsdir" != "$grub_bls_directory" && \
+      "$current_blsdir" != "$legacy_grub_bls_directory" ]]; then
     fail "GRUB blsdir is set to an unexpected custom directory: $current_blsdir"
 fi
 
@@ -454,8 +449,8 @@ fi
 stage_published=1
 [[ ! -e "$backup_dir" ]] || rm -rf -- "$backup_dir"
 
-# Update the GRUB environment only when necessary. blsdir is relative to the
-# boot device, not an absolute Linux filesystem path.
+# Update the GRUB environment only when necessary. GRUB resolves the leading
+# slash from the boot device root; it is not a Linux filesystem path.
 if [[ "$current_blsdir" != "$grub_bls_directory" ]]; then
     "$grub2_editenv" "$grubenv" set "blsdir=$grub_bls_directory" || \
         fail "could not set GRUB blsdir to $grub_bls_directory"
