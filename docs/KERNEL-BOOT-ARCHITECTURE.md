@@ -9,7 +9,7 @@ DavCOS intends to use the standard CachyOS kernel as its default kernel on both 
 
 Both CPUs support x86-64-v3. The selected CachyOS package is the standard `kernel-cachyos` build, not the LTS or server flavor. The tested kernel package is built for the current Fedora 45 base.
 
-**Status:** the CachyOS/Bazzite dual-kernel layout and four-entry GRUB menu have been validated in a UEFI VM. The shared kernel build is now wired into both production Containerfiles on `dev`; the RPM Fusion NVIDIA Open Kernel Module build is wired into `Containerfile.nvidia`. A fresh production CI build and VM/hardware validation are the next gates.
+**Status:** the shared CachyOS/Bazzite kernel integration is implemented in both production images on `dev`. The AMD production image has passed all four Current/Rollback × CachyOS/Bazzite boot paths with Secure Boot enabled in a UEFI VM. NVIDIA hardware validation remains pending.
 
 ## Current repository implementation
 
@@ -20,11 +20,11 @@ Production integration on dev:
 - `Containerfile.nvidia` additionally runs `build_files/install-nvidia.sh`, which installs RPM Fusion's `akmod-nvidia` and builds Open Kernel Modules for both the CachyOS and Bazzite kernel releases.
 - `build_files/finalize-kernel-image.sh` removes transient `/boot` files only after all kernel and module builds are complete. The production workflow supplies the DavCOS MOK pair as temporary BuildKit secrets; the private key is not retained in the final image.
 
-The optional kernel-only validation image is defined by `Containerfile.kernel-prototype`, `build_files/build-kernel.sh`, `.github/workflows/build-kernel-prototype.yml`, `system_files/usr/libexec/davcos/reconcile-kernel-entries`, and the related systemd units. It builds only from `dev` and publishes to the separate `davcos-kernel-prototype` image name. Its reconciler reads OSTree-owned entries, resolves each deployment link, copies the Bazzite alternate kernel artifacts, and creates a complete GRUB-only BLS directory. The GRUB environment variable `blsdir=/grub2/davcos-entries` directs `blscfg` to that directory instead of OSTree's `/boot/loader/entries/`. The leading slash is required for GRUB to resolve the path from the boot device root. OSTree's original entries are strictly read-only. DavCOS reads them to discover deployment and kernel information but never changes titles, options, kernel/initramfs paths, metadata, ownership, permissions, SELinux labels, or removes entries. The separate GRUB directory contains a CachyOS and Bazzite entry for each retained deployment and is atomically staged before publication. Distinct descending numeric filename prefixes enforce the complete menu order directly: Current CachyOS, Current Bazzite, then each Rollback deployment's CachyOS and Bazzite entries. Every generated entry has its own numeric prefix; the ordering does not depend on RPM's special tilde comparison.
+The production reconciler reads OSTree-owned entries, resolves each retained deployment, copies the Bazzite alternate kernel artifacts, and creates a dedicated GRUB-only BLS directory. The GRUB environment variable `blsdir=/grub2/davcos-entries` directs `blscfg` to that directory instead of OSTree's `/boot/loader/entries/`. The leading slash is required for GRUB to resolve the path from the boot device root. OSTree's original entries are strictly read-only: DavCOS reads them to discover deployment and kernel information but never changes titles, options, kernel/initramfs paths, metadata, ownership, permissions, SELinux labels, or removes entries. The separate GRUB directory contains a CachyOS and Bazzite entry for each retained deployment and is atomically staged before publication. Distinct descending numeric filename prefixes enforce the complete menu order: Current CachyOS, Current Bazzite, then each Rollback deployment's CachyOS and Bazzite entries.
 
-The boot-time reconciler and additive OSTree finalization hook are enabled in both production variants. The path unit watches both versioned OSTree BLS directories and `/boot/grub2/grubenv`; changes trigger a check that restores `blsdir=/grub2/davcos-entries` if needed. The service uses a private mount namespace to preserve the host's read-only `/boot` state. See [kernel and NVIDIA build notes](KERNEL-PROTOTYPE-BUILD.md) for the detailed build and validation procedure.
+The boot-time reconciler and additive OSTree finalization hook are enabled in both production variants. The path unit watches both versioned OSTree BLS directories and `/boot/grub2/grubenv`; changes trigger a check that restores `blsdir=/grub2/davcos-entries` if needed. The service uses a private mount namespace to preserve the host's read-only `/boot` state. See [kernel and NVIDIA build notes](KERNEL-BUILD.md) for the detailed build and validation procedure.
 
-All regular runtime helpers under `system_files/usr/libexec/davcos/` must retain Git mode `100755`. The production workflow runs `just check` to verify every helper's executable bit and Bash syntax before either image is built. The manual kernel-only workflow retains additional deployment-reconciler regression assertions.
+All regular runtime helpers under `system_files/usr/libexec/davcos/` must retain Git mode `100755`. The production workflow runs `just check` to verify every helper's executable bit and Bash syntax before either image is built. The production workflow runs the repository checks before building either image.
 
 ## Validated image-side kernel layout
 
@@ -86,7 +86,7 @@ References:
 - [bootupd project scope](https://github.com/coreos/bootupd)
 - [Bazzite rollback documentation](https://docs.bazzite.gg/Installing_and_Managing_Software/Updates_Rollbacks_and_Rebasing/rolling_back_system_updates/)
 
-The installed BLS format and mount paths have been inspected in the prototype VM. The path watcher uses systemd's inotify-based `PathChanged=` monitoring on both versioned entries directories; directory monitoring observes changes to files directly inside those directories, not recursive changes below them. Runtime code must still validate them before writing and must not assume that a generic `grub2-mkconfig` invocation is safe on the bootc-managed system.
+The installed BLS format and mount paths were inspected in the development UEFI VM. The path watcher uses systemd's inotify-based `PathChanged=` monitoring on both versioned entries directories; directory monitoring observes changes to files directly inside those directories, not recursive changes below them. Runtime code must still validate them before writing and must not assume that a generic `grub2-mkconfig` invocation is safe on the bootc-managed system.
 
 ## Installed-system lifecycle inspection
 
@@ -96,7 +96,7 @@ A read-only inspection was completed on an installed UEFI DavCOS development sys
 - bootupctl status reports the EFI component installed and up to date.
 - At the time of this inspection, GRUB loaded BLS entries through blscfg from the active OSTree directory under /boot/loader.0/entries/, with kernel/initramfs files under /boot/ostree/. The current DavCOS implementation changes the GRUB blsdir to the separate /boot/grub2/davcos-entries/ directory; OSTree continues to own the original entries.
 - /boot is an ext4 filesystem mounted read-only during normal operation; the EFI System Partition is mounted read-write at /boot/efi.
-- The prototype boots CachyOS `7.4.0-1.cachyos1.fc45.x86_64`; its Bazzite alternate is `7.3.9-ogc1.1.fc45.x86_64` under `/usr/lib/modules`.
+- The validated production image boots CachyOS `7.4.0-1.cachyos1.fc45.x86_64`; its Bazzite alternate is `7.3.9-ogc1.1.fc45.x86_64` under `/usr/lib/modules`.
 - The two original BLS entries represented the current and rollback OSTree deployments, and both pointed to CachyOS kernels. Their `ostree=` arguments identify different deployments and must be preserved exactly.
 - The Bazzite alternate kernel and its dracut initramfs are not owned by an RPM after the build script renames the kernel to `vmlinuz.alternate`.
 - ostree-remount.service is enabled and active.
@@ -120,7 +120,7 @@ The additive hook is implemented and has been exercised successfully in the disp
 4. A stop with no pending deployment and a failed finalization both leave existing boot entries untouched.
 5. The extra work completes within the shutdown budget and does not interfere with a safe reboot.
 
-The prototype installs an additive `ExecStopPost` drop-in at `system_files/usr/lib/systemd/system/ostree-finalize-staged.service.d/10-davcos-kernel-reconcile.conf`. Its helper launches the reconciler in a private mount namespace without a booted/pending selector. Both the finalization hook and boot-time service use the same deployment-role rule: the pending deployment is Current when present; otherwise OSTree deployment index 0 is Current. This keeps Current tied to the newest deployment in OSTree boot order even when the user manually boots a rollback deployment. Both paths preserve the host `/boot` mount as read-only. The hook was validated in the VM by staging an update and stopping `ostree-finalize-staged.service`; the explicit `/usr/bin/bash` invocation ran after OSTree finalization. A full update/rollback/pruning lifecycle test remains outstanding.
+The production image installs an additive `ExecStopPost` drop-in at `system_files/usr/lib/systemd/system/ostree-finalize-staged.service.d/10-davcos-kernel-reconcile.conf`. Its helper launches the reconciler in a private mount namespace without a booted/pending selector. Both the finalization hook and boot-time service use the same deployment-role rule: the pending deployment is Current when present; otherwise OSTree deployment index 0 is Current. This keeps Current tied to the newest deployment in OSTree boot order even when the user manually boots a rollback deployment. Both paths preserve the host `/boot` mount as read-only. The hook was validated in the VM by staging an update and stopping `ostree-finalize-staged.service`; the explicit `/usr/bin/bash` invocation ran after OSTree finalization. A full update/rollback/pruning lifecycle test remains outstanding.
 
 ### Revised lifecycle design
 
@@ -131,7 +131,7 @@ The reconciler processes all retained deployments represented by valid original 
 - The deployment root is the source of truth for both kernel trees. The reconciler validates the canonical CachyOS kernel and initramfs, locates exactly one Bazzite `vmlinuz.alternate` and its matching `initramfs.img`, and copies the alternate pair into that deployment's existing `/boot/ostree` artifact directory.
 - Original OSTree BLS files remain in `/boot/loader/entries/`. DavCOS does not normalize or otherwise modify original OSTree titles; all custom kernel-family and deployment labels exist only in its separate GRUB BLS directory.
 - DavCOS writes both kernel choices for every retained deployment into the dedicated `/boot/grub2/davcos-entries/` directory. The directory is not scanned by OSTree. GRUB's `blsdir` variable is set to `/grub2/davcos-entries`; the leading slash makes GRUB resolve it from the boot device root. The generated BLS copies preserve each source entry's exact `options` line and `version` metadata.
-- Generated filenames use distinct, fixed-width descending numeric prefixes rather than OSTree's variable entry numbers. Each deployment receives two consecutive positions: CachyOS first, then Bazzite. The Current deployment receives the highest pair; Rollback deployments follow in OSTree index order. This makes the complete menu order explicit without relying on a `~bazzite` suffix. The prototype workflow validates the exact filename templates and tests the resulting descending order with a regression fixture.
+- Generated filenames use distinct, fixed-width descending numeric prefixes rather than OSTree's variable entry numbers. Each deployment receives two consecutive positions: CachyOS first, then Bazzite. The Current deployment receives the highest pair; Rollback deployments follow in OSTree index order. This makes the complete menu order explicit without relying on a `~bazzite` suffix. The descending numeric filename order has been verified in the production AMD UEFI/Secure Boot VM.
 - The generated directory is staged completely and swapped into place only after all kernel artifacts are copied. The reconciler refuses to replace an existing directory unless it contains the DavCOS ownership marker. It updates `/boot/grub2/grubenv` only when `blsdir` differs from `/grub2/davcos-entries`, while accepting the previous slash-less value as a legacy value to repair.
 - The reconciler never removes any file from OSTree's BLS directory, including legacy-looking DavCOS filenames. The directory is bind-mounted read-only inside the reconciler's private mount namespace; DavCOS writes only to its dedicated GRUB BLS directory and alternate kernel artifacts.
 - The path unit watches both OSTree bootversion entry directories and `/boot/grub2/grubenv`. This catches deploy/undeploy changes and repairs a changed GRUB directory selection. The service waits two seconds for OSTree transactions to settle; a repeated run does not rewrite `grubenv` when `blsdir` is already correct.
@@ -142,21 +142,6 @@ A newly finalized deployment is intended to receive both kernel choices before r
 
 A newly finalized deployment is intended to receive its Bazzite entry before reboot through the `ExecStopPost` hook. The boot-time service remains as a safety net for first installation, recovery, and rollback. The `ExecStopPost` invocation has been validated in the VM with a staged `bootc upgrade` and controlled service stop. The next tests are a complete reboot into the pending deployment, a subsequent rollback, pruning, and confirmation that `/boot` remains read-only in the host namespace.
 Systemd reference: https://www.freedesktop.org/software/systemd/man/latest/systemd.service.html.
-
-## Kernel-only validation image
-
-The manual kernel-only validation image reuses the same production kernel build stages:
-- installs the standard `kernel-cachyos` and matching `kernel-cachyos-devel-matched` packages on the Bazzite DX base;
-- signs both kernel images with the DavCOS MOK;
-- keeps CachyOS as the sole canonical `vmlinuz` and renames the Bazzite image to `vmlinuz.alternate`;
-- ensures both kernel module trees have an `initramfs.img` and parses both archives with `lsinitrd`;
-- retains only the public MOK certificate and runs `bootc container lint`.
-
-The workflow is dispatch-only and publishes the kernel-only image to `ghcr.io/dav-cos/davcos-kernel-prototype` for troubleshooting. The normal `Build DavCOS images` workflow is responsible for both production variants.
-
-**Included in the validation image:** a deployment-aware reconciler invoked after successful OSTree staged-deployment finalization and during normal boot. It creates a separate GRUB BLS directory containing CachyOS and Bazzite choices for each retained deployment, then sets `blsdir=/grub2/davcos-entries` in `/boot/grub2/grubenv`. The original OSTree entries remain separate and strictly read-only; custom titles are used only in the generated DavCOS entries. Distinct descending numeric filename prefixes enforce the menu order. The four Current/Rollback × CachyOS/Bazzite entries have now been confirmed working in the UEFI VM. **Not included:** NVIDIA modules or stale kernel-artifact cleanup. The production Containerfiles now use the same kernel and reconciler stages.
-
-For VM validation, use a disposable UEFI VM with Secure Boot enabled and the DavCOS MOK already enrolled. Take a snapshot, install the immutable prototype image reference reported in the Actions summary, and boot it. Confirm `grub2-editenv /boot/grub2/grubenv list` reports `blsdir=/grub2/davcos-entries`, verify the four generated entries and their titles, and confirm `/boot/loader/entries/` contains only OSTree-owned entries (no DavCOS Bazzite fallback files). Select both kernel choices for Current and Rollback and verify `uname -r` and `bootc status`. Also confirm `ostree admin status --json` does not gain additional records merely because the Bazzite menu entries exist, and that `/boot` remains read-only in the host mount namespace. Test deployment update, rollback, and pruning before considering stale-artifact cleanup. Do not test this image on the production installation.
 
 ## RakuOS reference and what DavCOS should reuse
 
@@ -225,9 +210,9 @@ Do not implement automatic cleanup until the retention and rollback behavior has
 
 ## Implementation sequence
 
-1. **Inspect an installed Bazzite/DavCOS system.** Completed for the UEFI prototype VM; actual EFI, `/boot`, GRUB, BLS, OSTree, and kernel artifact layout has been recorded.
+1. **Inspect an installed Bazzite/DavCOS system.** Completed for the UEFI development VM; actual EFI, `/boot`, GRUB, BLS, OSTree, and kernel artifact layout has been recorded.
 2. **Validate a manual alternate-kernel entry.** Completed in the disposable VM; the Bazzite kernel successfully booted the same OSTree deployment as CachyOS.
-3. **Implement boot-time reconciliation.** The prototype now enumerates retained original BLS entries, resolves each OSTree deployment link, generates a complete isolated GRUB BLS directory, and leaves all original OSTree BLS entries untouched. Synthetic fixtures cover deployment identity deduplication, serial-alias selection, and deterministic menu ordering. The four-entry GRUB menu and the corrected environment-block setting have been validated in the UEFI/Secure Boot VM.
+3. **Implement boot-time reconciliation.** The production reconciler enumerates retained original BLS entries, resolves each OSTree deployment link, generates a complete isolated GRUB BLS directory, and leaves all original OSTree BLS entries untouched. Synthetic fixtures cover deployment identity deduplication, serial-alias selection, and deterministic menu ordering. The four-entry GRUB menu and the corrected environment-block setting have been validated in the UEFI/Secure Boot VM.
 4. **Validate Secure Boot.** Confirm shim/GRUB accepts the DavCOS-signed alternate kernel and that the kernel loads the expected initramfs.
 5. **Validate deployment operations.** Test update, reboot, rollback, deployment pinning/removal, and bootloader updates. Confirm both kernel choices remain correct for every retained deployment.
 6. **Implement `davcos-kernel`.** Package the validated entry-generation, selection, and reconciliation logic with explicit failure handling and diagnostics.
@@ -246,4 +231,4 @@ Do not implement automatic cleanup until the retention and rollback behavior has
 
 ## Current next action
 
-The four Current/Rollback × CachyOS/Bazzite boot paths and `/boot` read-only restoration have been validated in the disposable UEFI/Secure Boot VM. The next gates are integrated production-image CI, deployment update/rollback/pruning tests, and target-hardware validation. Do not implement stale-entry cleanup until OSTree retention and garbage-collection behavior has been validated.
+The four Current/Rollback × CachyOS/Bazzite boot paths and `/boot` read-only restoration have been validated in the disposable UEFI/Secure Boot VM. The remaining gates are NVIDIA hardware validation, deployment update/rollback/pruning tests, and BTRFS snapshot validation. Do not implement stale-entry cleanup until OSTree retention and garbage-collection behavior has been validated.

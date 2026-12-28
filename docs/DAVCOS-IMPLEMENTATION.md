@@ -92,20 +92,16 @@ Copy text in a guest application and paste it into the host. Also verify the rev
 
 The earlier bridge implementation was manually verified in a Bazzite DX KDE Plasma Wayland guest under QEMU/KVM with SPICE. The deduplication, Xwayland discovery, and graphical-session lifecycle changes are a reliability fix and require fresh CI and repeated VM clipboard tests before they can be considered validated.
 
-## Production validation sequence
+## Production validation status
 
-The remaining production work is intentionally staged:
+The shared CachyOS/Bazzite kernel stack and deployment-aware GRUB integration are now part of both production image variants on `dev`. The AMD production image has been installed and validated in a UEFI/Secure Boot VM. All four Current/Rollback × CachyOS/Bazzite boot paths work, and the original OSTree BLS entries remain strictly read-only.
 
-1. Build the isolated bootable CachyOS prototype from `dev` and install it only in a disposable UEFI/Secure Boot VM.
-2. Verify that the installed deployment boots the CachyOS kernel and that the Bazzite kernel and initramfs remain present as non-canonical artifacts.
-3. Prototype and validate a separate BLS entry for the Bazzite kernel on the same OSTree deployment; do not add automatic lifecycle hooks yet.
-4. Build both production variants from dev and validate the shared CachyOS/Bazzite kernel layout and four-entry GRUB menu in a disposable UEFI/Secure Boot VM.
-5. Validate RPM Fusion NVIDIA Open Kernel Modules for both kernel releases, including signer metadata, initramfs contents, and nvidia-smi on the MSI RTX 5080 laptop.
-6. Test deployment update/rollback/pruning and BTRFS snapshots before promoting stable.
+Remaining validation is limited to:
+1. Validate the NVIDIA production image on the MSI Vector 16 HX AI A2XW with its RTX 5080 Laptop GPU, including Secure Boot module signatures, graphics, CUDA/NVENC, suspend/resume, and external displays.
+2. Test deployment update, rollback, and pruning behavior.
+3. Validate the BTRFS subvolume layout, snapshots, and rollback behavior before promoting stable.
 
-The prototype workflow is restricted to `dev`, publishes to a separate GHCR image name, and never changes the production `davcos` or `davcos-nvidia` tags.
-
-The current NVIDIA image build is deliberately fail-closed: if the base contains zero or multiple `kernel-core` package versions, the resolver stops rather than selecting a possibly incompatible AKMODS image.
+The production image workflow publishes the AMD and NVIDIA variants from `dev` under the `develop` tag. The separate kernel-only prototype workflow is no longer required and has been retired.
 
 ## Live ISO
 
@@ -212,7 +208,7 @@ The signing tests used temporary build-time key material. The private key was no
 
 ## Isolated kernel and NVIDIA validation results
 
-The temporary test workflows and their dedicated test-only build files have been removed after their successful runs. The test results below are retained as implementation evidence; they do not imply that the production images have already been migrated.
+The temporary isolated test workflows and their dedicated test-only build files have been removed after their successful runs. The test results below are retained as implementation evidence; they do not imply that the production images have already been migrated.
 
 ### CachyOS kernel test
 
@@ -265,7 +261,7 @@ The installed ostree-boot-complete.service is conditional. Its trigger condition
 
 ### Implemented boot-time integration
 
-The prototype enables `davcos-kernel-reconcile.service` at `multi-user.target` and installs an additive drop-in for `ostree-finalize-staged.service`. Both are guarded by the prototype image build and are absent from the production images.
+The production images enable `davcos-kernel-reconcile.service` at `multi-user.target` and install an additive drop-in for `ostree-finalize-staged.service`.
 
 The service invokes `system_files/usr/libexec/davcos/reconcile-kernel-entries`. At boot and after successful staged-deployment finalization, the reconciler runs without command-line arguments. It determines the Current deployment from `ostree admin status --json`: the unique pending deployment when present, otherwise the deployment at index 0. Both invocation paths therefore use the same role assignment. The script:
 
@@ -282,7 +278,7 @@ Before writing BLS files, the script calculates the aggregate size of alternate 
 
 The systemd unit sets `PrivateMounts=yes`. The script requires `/boot` to be a separate mount point, temporarily remounts it read-write inside the service's private mount namespace, bind-mounts the OSTree BLS directory read-only in that namespace, and restores its original read-only state before exiting. It fails closed if the deployment link, BLS entry, artifact paths, or kernel layout are ambiguous or missing.
 
-The finalization hook is installed as an additive drop-in at `system_files/usr/lib/systemd/system/ostree-finalize-staged.service.d/10-davcos-kernel-reconcile.conf`. The drop-in invokes the helper explicitly through `/usr/bin/bash` because direct systemd execution of the script failed with `203/EXEC` in the VM despite correct Unix permissions and SELinux file context. The helper checks `SERVICE_RESULT=success` as the indicator that OSTree finalization succeeded, then launches the reconciler without command-line arguments through `unshare --mount --propagation private`. The reconciler independently queries `ostree admin status --json` and applies the same pending-deployment/index-0 role rule used by the regular boot-time service. It deliberately does not require `EXIT_CODE` or `EXIT_STATUS`: a VM update test showed both unset while `SERVICE_RESULT=success`, which is expected for this `RemainAfterExit` oneshot unit without a main process. The previous three-variable check therefore skipped a successful finalization; the guard has been corrected and is also asserted by the prototype CI workflow. The explicit Bash invocation and reconciliation have been exercised successfully in the disposable VM after a staged update was finalized. A complete reboot/update/rollback/pruning cycle remains to be validated. No stale-entry cleanup is implemented; OSTree retention and garbage-collection behavior must be validated before cleanup is considered.
+The finalization hook is installed as an additive drop-in at `system_files/usr/lib/systemd/system/ostree-finalize-staged.service.d/10-davcos-kernel-reconcile.conf`. The drop-in invokes the helper explicitly through `/usr/bin/bash` because direct systemd execution of the script failed with `203/EXEC` in the VM despite correct Unix permissions and SELinux file context. The helper checks `SERVICE_RESULT=success` as the indicator that OSTree finalization succeeded, then launches the reconciler without command-line arguments through `unshare --mount --propagation private`. The reconciler independently queries `ostree admin status --json` and applies the same pending-deployment/index-0 role rule used by the regular boot-time service. It deliberately does not require `EXIT_CODE` or `EXIT_STATUS`: a VM update test showed both unset while `SERVICE_RESULT=success`, which is expected for this `RemainAfterExit` oneshot unit without a main process. The previous three-variable check therefore skipped a successful finalization; the guard has been corrected and is covered by the production integration checks. The explicit Bash invocation and reconciliation have been exercised successfully in the disposable VM after a staged update was finalized. A complete reboot/update/rollback/pruning cycle remains to be validated. No stale-entry cleanup is implemented; OSTree retention and garbage-collection behavior must be validated before cleanup is considered.
 ## Production kernel and NVIDIA integration
 
 The production AMD and NVIDIA Containerfiles now share the CachyOS kernel build. Both images:
@@ -309,12 +305,10 @@ The four Current/Rollback × CachyOS/Bazzite boot paths, the `blsdir=/grub2/davc
 
 ## Remaining validation
 
-The production integration is committed to dev, but the first integrated production CI build has not yet been confirmed. Next validation steps:
+The integrated production image build and AMD UEFI/Secure Boot VM validation have completed successfully. All four Current/Rollback × CachyOS/Bazzite boot paths work. Remaining work:
 
-1. Build both davcos and davcos-nvidia from dev and confirm the build workflow passes bootc container lint.
-2. Install the develop AMD image in a disposable UEFI/Secure Boot VM. Verify all four GRUB entries and boot both current/rollback deployments with both kernel choices.
-3. Install the develop NVIDIA image in a disposable UEFI/Secure Boot VM. Verify all four module signers for both kernels, the initramfs contents, and nvidia-smi.
-4. Test the NVIDIA image on the MSI Vector 16 HX AI A2XW with the RTX 5080, including Wayland, CUDA/NVENC, suspend/resume, and external displays.
-5. Test deployment update, rollback, and pruning, then validate BTRFS snapshots and rollback before promoting stable.
+1. Validate the NVIDIA image on the MSI Vector 16 HX AI A2XW, including module signatures, `nvidia-smi`, Wayland, CUDA/NVENC, suspend/resume, and external displays.
+2. Test deployment update, rollback, and pruning.
+3. Validate BTRFS subvolume layout, snapshots, and rollback before promoting stable.
 
-The manual kernel-only validation image remains available through Containerfile.kernel-prototype and .github/workflows/build-kernel-prototype.yml. It uses the same shared kernel build stages but does not install NVIDIA modules. Keep stale-entry and kernel-artifact cleanup disabled until OSTree retention and garbage-collection behavior has been validated.
+Keep stale-entry and kernel-artifact cleanup disabled until OSTree retention and garbage-collection behavior has been validated.

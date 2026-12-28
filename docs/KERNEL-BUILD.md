@@ -76,8 +76,8 @@ For the NVIDIA image, also verify both kernel module sets and their signatures:
 
 The module signer must be the DavCOS Secure Boot certificate. On the MSI Vector 16 HX AI A2XW, validate the RTX 5080, Wayland session, CUDA/NVENC, suspend/resume, external displays, and both kernel choices with Secure Boot enabled.
 
-## Kernel-only validation image
+## Validation status
 
-.github/workflows/build-kernel-prototype.yml and Containerfile.kernel-prototype remain available as a manual kernel-only validation path. They reuse build_files/build-kernel.sh and build_files/finalize-kernel-image.sh, but do not install NVIDIA modules. The workflow publishes only to the separate davcos-kernel-prototype package and does not change either production image tag.
+The integrated production build has completed successfully. The AMD production image has passed all four Current/Rollback × CachyOS/Bazzite boot paths in a UEFI VM with Secure Boot enabled. The original OSTree BLS entries remain read-only during reconciliation.
 
-The four-entry GRUB menu, the corrected `blsdir=/grub2/davcos-entries` value in `/boot/grub2/grubenv`, the separate DavCOS BLS directory, and restoration of `/boot` to read-only have been validated in the UEFI/Secure Boot VM. The production AMD image has passed all four boot-path tests; NVIDIA hardware validation remains outstanding.
+NVIDIA hardware validation remains pending on the MSI Vector 16 HX AI A2XW with its RTX 5080 Laptop GPU. Also pending are deployment update/rollback/pruning tests and BTRFS snapshot and rollback validation.
