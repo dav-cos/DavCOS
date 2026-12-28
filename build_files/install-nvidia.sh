@@ -126,7 +126,7 @@ if [[ -f "$OS_RELEASE_FILE" ]] && grep -q '^OSTREE_VERSION=' "$OS_RELEASE_FILE";
     OS_RELEASE_MODIFIED=1
     sed -i '/^OSTREE_VERSION=/d' "$OS_RELEASE_FILE"
 fi
-dnf5 -y install akmod-nvidia
+dnf5 -y install akmod-nvidia xorg-x11-drv-nvidia-cuda egl-wayland
 if [[ "$OS_RELEASE_MODIFIED" == "1" ]]; then
     cp -a "$OS_RELEASE_BACKUP" "$OS_RELEASE_FILE"
     rm -f "$OS_RELEASE_BACKUP"
