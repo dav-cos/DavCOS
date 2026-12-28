@@ -81,10 +81,11 @@ openssl x509 -inform DER -in "$AKMODS_PUBLIC_CERT" -noout -subject |
 verify_module() {
     local kernel_release="$1"
     local module_name="$2"
-    local module_file signer
+    local module_file signer module_file_name
 
+    module_file_name="${module_name//_/-}"
     module_file="$(find "/usr/lib/modules/$kernel_release/extra/nvidia" \
-        -maxdepth 1 -type f -name "${module_name}.ko*" -print -quit)"
+        -maxdepth 1 -type f -name "${module_file_name}.ko*" -print -quit)"
     [[ -n "$module_file" ]] || {
         echo "RPM Fusion did not install ${module_name} for kernel $kernel_release." >&2
         exit 1
@@ -133,7 +134,8 @@ for kernel_release in "$CACHYOS_KERNEL_RELEASE" "$BASE_KERNEL_RELEASE"; do
         --reproducible --zstd "$kernel_dir/initramfs.img"
     initramfs_listing="$(lsinitrd "$kernel_dir/initramfs.img")"
     for module_name in nvidia nvidia_modeset nvidia_uvm nvidia_drm; do
-        grep -Fq "${module_name}.ko" <<<"$initramfs_listing" || {
+        module_file_name="${module_name//_/-}"
+        grep -Fq "${module_file_name}.ko" <<<"$initramfs_listing" || {
             echo "The $kernel_release initramfs is missing ${module_name}." >&2
             exit 1
         }
