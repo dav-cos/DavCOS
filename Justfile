@@ -22,11 +22,15 @@ default:
 check:
     #!/usr/bin/env bash
     find . -type f -name "*.just" | while read -r file; do
-    	echo "Checking syntax: $file"
-    	just --unstable --fmt --check -f $file
+        echo "Checking syntax: $file"
+        just --unstable --fmt --check -f "$file"
     done
     echo "Checking syntax: Justfile"
     just --unstable --fmt --check -f Justfile
+    for script in build_files/build-kernel.sh build_files/install-nvidia.sh build_files/finalize-kernel-image.sh build_files/build-nvidia.sh; do
+        test -x "$script" || { echo "Missing executable bit: $script" >&2; exit 1; }
+        bash -n "$script"
+    done
 
 # Fix Just Syntax
 [group('Just')]
@@ -121,8 +125,19 @@ build $target_image=image_name $tag=default_tag:
     LABELS+=("--label" "org.opencontainers.image.title={{ image_name }}")
     LABELS+=("--label" "org.opencontainers.image.vendor={{ repo_organization }}")
 
+    # Kernel images are signed with external build-only material.
+    : "${DAVCOS_MOK_KEY_FILE:?Set DAVCOS_MOK_KEY_FILE to the DavCOS Secure Boot private-key file}"
+    : "${DAVCOS_MOK_CERT_FILE:?Set DAVCOS_MOK_CERT_FILE to the matching public MOK.der file}"
+    [[ -r "$DAVCOS_MOK_KEY_FILE" && -r "$DAVCOS_MOK_CERT_FILE" ]] || {
+        echo "Cannot read the DavCOS Secure Boot signing material." >&2
+        exit 1
+    }
+
     # This actually builds the image!
-    PODMAN_BUILD_ARGS=("${BUILD_ARGS[@]}" "${LABELS[@]}" --pull=newer --tag "${target_image}:${tag}" --file Containerfile)
+    PODMAN_BUILD_ARGS=("${BUILD_ARGS[@]}" "${LABELS[@]}" \
+        --secret "id=davcos-mok-key,src=$DAVCOS_MOK_KEY_FILE" \
+        --secret "id=davcos-mok-cert,src=$DAVCOS_MOK_CERT_FILE" \
+        --pull=newer --tag "${target_image}:${tag}" --file Containerfile)
 
     podman build "${PODMAN_BUILD_ARGS[@]}" .
 
