@@ -7,7 +7,7 @@ AKMODS_PRIVATE_KEY="/etc/pki/akmods/private/private_key.priv"
 AKMODS_PUBLIC_CERT="/etc/pki/akmods/certs/public_key.der"
 EXPECTED_SIGNER="DavCOS Secure Boot Signing"
 
-for tool in dnf5 rpm akmods modinfo depmod dracut lsinitrd runuser getent openssl; do
+for tool in dnf5 dnf rpm akmods modinfo depmod dracut lsinitrd runuser getent openssl; do
     command -v "$tool" >/dev/null || {
         echo "Required NVIDIA build tool is missing: $tool" >&2
         exit 1
@@ -32,6 +32,10 @@ for kernel_release in "$CACHYOS_KERNEL_RELEASE" "$BASE_KERNEL_RELEASE"; do
         echo "Matching kernel development tree is missing for $kernel_release." >&2
         exit 1
     fi
+    [[ -s "/boot/vmlinuz-$kernel_release" ]] || {
+        echo "akmods requires the installed kernel image /boot/vmlinuz-$kernel_release." >&2
+        exit 1
+    }
 done
 
 # Force the Open Kernel Module source for Blackwell. RPM Fusion builds it

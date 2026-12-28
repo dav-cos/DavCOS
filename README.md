@@ -87,7 +87,7 @@ Enroll both the Universal Blue and DavCOS MOK certificates on an installed UEFI 
 
 The AMD and NVIDIA Live ISO pipelines have completed successfully, and their ISO uploads to MEGA have been verified. Both variants have been booted in a UEFI virtual machine with Secure Boot enabled, installed successfully, and confirmed to complete their first boot from disk. BTRFS is used for installation.
 
-The image workflow validates the DavCOS MOK key pair, supplies it to the image build as temporary build-only material, and separately validates the Cosign signing-key pair before publishing. The private MOK key is not retained in either image.
+The image workflow validates the DavCOS MOK signing pair and the Cosign signing pair before publishing.
 
 The CachyOS kernel build procedure has passed isolated validation and is now integrated into both production Containerfiles. It installs `kernel-cachyos` with its matching development package, signs the CachyOS and retained Bazzite kernel images with the DavCOS MOK, preserves a single canonical `vmlinuz` for bootc, generates both initramfs files, and enables the deployment-aware GRUB reconciler.
 
