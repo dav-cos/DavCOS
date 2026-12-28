@@ -131,7 +131,13 @@ for kernel_release in "$CACHYOS_KERNEL_RELEASE" "$BASE_KERNEL_RELEASE"; do
     HOME=/tmp dracut --force --no-hostonly --kver "$kernel_release" \
         --add-drivers "nvidia nvidia_modeset nvidia_uvm nvidia_drm" \
         --reproducible --zstd "$kernel_dir/initramfs.img"
-    lsinitrd "$kernel_dir/initramfs.img" >/dev/null
+    initramfs_listing="$(lsinitrd "$kernel_dir/initramfs.img")"
+    for module_name in nvidia nvidia_modeset nvidia_uvm nvidia_drm; do
+        grep -Fq "${module_name}.ko" <<<"$initramfs_listing" || {
+            echo "The $kernel_release initramfs is missing ${module_name}." >&2
+            exit 1
+        }
+    done
 done
 
 # Keep the public certificate for diagnostics; never retain the private key.
@@ -143,7 +149,8 @@ rm -f "$AKMODS_PRIVATE_KEY"
 
 # bootc image updates already contain the matching kmods; no runtime rebuild
 # service should attempt to compile modules without the build-only private key.
-rm -f /etc/systemd/system/multi-user.target.wants/akmods.service
+rm -f /etc/systemd/system/multi-user.target.wants/akmods.service \
+    /usr/lib/systemd/system/multi-user.target.wants/akmods.service
 
 rm -f /usr/share/vulkan/icd.d/nouveau_icd.*.json
 

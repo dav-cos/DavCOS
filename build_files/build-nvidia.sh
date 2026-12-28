@@ -10,7 +10,7 @@ TAG="${2:-latest}"
 [[ -r "$DAVCOS_MOK_CERT_FILE" ]] || { echo "Cannot read DAVCOS_MOK_CERT_FILE." >&2; exit 1; }
 
 podman build \
-    --pull=missing \
+    --pull=newer \
     --file Containerfile.nvidia \
     --tag "$TARGET_IMAGE:$TAG" \
     --build-arg DAVCOS_VARIANT=nvidia \
