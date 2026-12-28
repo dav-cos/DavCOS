@@ -5,7 +5,7 @@
 DavCOS uses two independent Machine Owner Key (MOK) certificates:
 
 - **Universal Blue MOK**: trusts the kernel and out-of-tree modules signed by the Universal Blue build infrastructure.
-- **DavCOS MOK**: trusts kernel images and NVIDIA Open Kernel Modules signed with the DavCOS Secure Boot certificate.
+- **DavCOS MOK**: trusts both CachyOS/Bazzite kernel images and RPM Fusion NVIDIA Open Kernel Modules signed with the DavCOS Secure Boot certificate.
 
 Both certificates must be enrolled when the installed system uses artifacts signed by both authorities. Enrolling one does not enroll the other.
 
@@ -23,12 +23,12 @@ This recipe is installed in the Universal Blue custom recipe directory and is av
 /usr/libexec/davcos/enroll-secure-boot-keys
 ```
 
-The helper uses the certificates already installed in the image:
+The production image build installs the public DavCOS certificate for enrollment and uses the matching private key only during the build to sign the kernel images and, in the NVIDIA variant, the RPM Fusion kernel modules. The helper uses the certificates already installed in the image:
 
 - `/etc/pki/akmods/certs/akmods-ublue.der` for the Universal Blue certificate;
 - `/usr/share/davcos/secureboot/MOK.der` for the DavCOS certificate.
 
-Both files must exist and be non-empty. The helper does not download certificates and does not require network access, `curl`, or `sha256sum`. It never accesses or requires either private signing key.
+Both files must exist and be non-empty. The helper does not download certificates and does not require network access, `curl`, or `sha256sum`. It never accesses or requires a private signing key.
 
 The helper checks each certificate independently with `mokutil --test-key`. With the exit-status behavior used by this helper, status **0** means the certificate is absent and must be queued; status **1** means it is already enrolled or is pending enrollment. Only absent certificates are passed to `mokutil --import`. Because `--test-key` does not distinguish an enrolled certificate from a pending request, the helper reports the combined state as **enrolled or pending** rather than claiming that enrollment is complete.
 
