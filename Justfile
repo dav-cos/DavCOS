@@ -42,7 +42,11 @@ check:
     ! grep -Fq 'efi_grub_dir' system_files/usr/libexec/davcos/reconcile-kernel-entries
     grep -Fqx 'PathChanged=/boot/grub2/grubenv' system_files/usr/lib/systemd/system/davcos-kernel-reconcile.path
     grep -Fq '%_with_kmod_nvidia_open 1' build_files/install-nvidia.sh
-    grep -Fq 'akmods --force --kernels "$kernel_release" --akmod nvidia' build_files/install-nvidia.sh
+    grep -Fq 'setpriv --reuid="$target_user"' build_files/install-nvidia.sh
+    grep -Fq 'rpm --nosignature -Uvh --replacepkgs' build_files/install-nvidia.sh
+    grep -Fq "sed -i '/^OSTREE_VERSION=/d'" build_files/install-nvidia.sh
+    ! grep -Fq '/run/ostree-booted' build_files/install-nvidia.sh
+    grep -Fq 'akmods --force --rebuild --kernels "$kernel_release" --akmod nvidia' build_files/install-nvidia.sh
     grep -Fq 'bash /ctx/install-nvidia.sh' Containerfile.nvidia
     ! grep -R -Fq 'AKMODS_NVIDIA_IMAGE' Containerfile.nvidia .github/workflows/build.yml
 
