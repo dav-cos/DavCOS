@@ -287,7 +287,7 @@ The finalization hook is installed as an additive drop-in at `system_files/usr/l
 
 The production `Containerfile` and `Containerfile.nvidia` have not yet been changed to install CachyOS. The standard image still uses the Bazzite DX kernel. The NVIDIA image still imports the matching Universal Blue AKMODS payload. The alternate-kernel BLS reconciler is enabled only in the separate prototype image.
 
-The four current/rollback × CachyOS/Bazzite boot paths and restoration of `/boot` to read-only have now been manually validated in the prototype VM. Deployment update, rollback after an update, and pruning remain to be tested before stale-entry cleanup is designed. Only after the lifecycle tests pass should the CachyOS kernel and RPM Fusion NVIDIA build be integrated into the production images.
+The four Current/Rollback × CachyOS/Bazzite boot paths, the `blsdir=/grub2/davcos-entries` selection stored in `/boot/grub2/grubenv`, and restoration of `/boot` to read-only have now been manually validated in the prototype UEFI VM. Deployment update, rollback after an update, and pruning remain to be tested before stale-entry cleanup is designed. Only after the lifecycle tests pass should the CachyOS kernel and RPM Fusion NVIDIA build be integrated into the production images.
 
 
 ## Bootable CachyOS kernel prototype
