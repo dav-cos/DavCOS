@@ -74,9 +74,10 @@ jobs:
           ! grep -Fq 'rm -f -- "$duplicate_entry"' system_files/usr/libexec/davcos/reconcile-kernel-entries
           ! grep -Fq 'seen_boot_checksums' system_files/usr/libexec/davcos/reconcile-kernel-entries
           ! grep -Fq 'deployment serial mismatch' system_files/usr/libexec/davcos/reconcile-kernel-entries
-          grep -Fq 'grub_bls_directory="grub2/davcos-entries"' system_files/usr/libexec/davcos/reconcile-kernel-entries
-          grep -Fq 'grubenv="$efi_grub_dir/grubenv"' system_files/usr/libexec/davcos/reconcile-kernel-entries
+          grep -Fq 'grub_bls_directory="/grub2/davcos-entries"' system_files/usr/libexec/davcos/reconcile-kernel-entries
+          grep -Fq 'legacy_grub_bls_directory="grub2/davcos-entries"' system_files/usr/libexec/davcos/reconcile-kernel-entries
           grep -Fq 'grubenv="$grub_dir/grubenv"' system_files/usr/libexec/davcos/reconcile-kernel-entries
+          ! grep -Fq 'efi_grub_dir' system_files/usr/libexec/davcos/reconcile-kernel-entries
           grep -Fq '"$grub2_editenv" "$grubenv" set "blsdir=$grub_bls_directory"' system_files/usr/libexec/davcos/reconcile-kernel-entries
           grep -Fq 'default_bls_name="davcos-${default_sort_key}-cachyos.conf"' system_files/usr/libexec/davcos/reconcile-kernel-entries
           grep -Fq 'alternate_bls_name="davcos-${alternate_sort_key}-bazzite.conf"' system_files/usr/libexec/davcos/reconcile-kernel-entries
@@ -186,8 +187,8 @@ jobs:
           grep -Fq 'rm -f -- "$legacy_entry"' system_files/usr/libexec/davcos/reconcile-kernel-entries
           grep -Fqx 'PathChanged=/boot/loader.0/entries' system_files/usr/lib/systemd/system/davcos-kernel-reconcile.path
           grep -Fqx 'PathChanged=/boot/loader.1/entries' system_files/usr/lib/systemd/system/davcos-kernel-reconcile.path
-          grep -Fqx 'PathChanged=/boot/efi/EFI/fedora/grubenv' system_files/usr/lib/systemd/system/davcos-kernel-reconcile.path
           grep -Fqx 'PathChanged=/boot/grub2/grubenv' system_files/usr/lib/systemd/system/davcos-kernel-reconcile.path
+          ! grep -Fq '/boot/efi/EFI/fedora/grubenv' system_files/usr/lib/systemd/system/davcos-kernel-reconcile.path
           systemd-analyze verify system_files/usr/lib/systemd/system/davcos-kernel-reconcile.service system_files/usr/lib/systemd/system/davcos-kernel-reconcile.path
           systemd-analyze --user verify system_files/usr/lib/systemd/user/davcos-spice-clipboard.service
 
