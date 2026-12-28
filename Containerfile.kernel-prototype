@@ -1,5 +1,5 @@
-# Bootable CachyOS kernel prototype for VM validation only.
-# Reuse the common DavCOS system overlay and packages without changing production images.
+# Kernel-only CachyOS validation image for UEFI/Secure Boot troubleshooting.
+# It reuses the same shared kernel build stages as the production AMD image.
 
 FROM scratch AS ctx
 COPY build_files /

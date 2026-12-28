@@ -28,14 +28,15 @@ FEDORA_VERSION="$(rpm -E '%fedora')"
 
 for kernel_release in "$CACHYOS_KERNEL_RELEASE" "$BASE_KERNEL_RELEASE"; do
     kernel_build_dir="/usr/src/kernels/$kernel_release"
-    [[ -r "$kernel_build_dir/Makefile" ]] || {
-        echo "Matching kernel development tree is missing: $kernel_build_dir" >&2
+    if [[ ! -r "$kernel_build_dir/Makefile" && ! -r "/usr/lib/modules/$kernel_release/build/Makefile" ]]; then
+        echo "Matching kernel development tree is missing for $kernel_release." >&2
         exit 1
-    }
+    fi
 done
 
 # Force the Open Kernel Module source for Blackwell. RPM Fusion builds it
 # through the stable akmod-nvidia package when this macro is defined.
+install -d -m 0755 /etc/rpm
 printf '%%_with_kmod_nvidia_open 1\n' > /etc/rpm/macros.nvidia-kmod
 
 echo "Enabling RPM Fusion repositories for Fedora ${FEDORA_VERSION}..."

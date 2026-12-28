@@ -21,6 +21,7 @@ default:
 [group('Just')]
 check:
     #!/usr/bin/env bash
+    set -euo pipefail
     find . -type f -name "*.just" | while read -r file; do
         echo "Checking syntax: $file"
         just --unstable --fmt --check -f "$file"
