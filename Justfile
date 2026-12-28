@@ -37,6 +37,9 @@ check:
         test -x "$helper" || { echo "Missing executable bit: $helper" >&2; exit 1; }
         bash -n "$helper"
     done
+    test -x tests/test-kernel-reconcile-readonly.sh || { echo "Missing executable bit: tests/test-kernel-reconcile-readonly.sh" >&2; exit 1; }
+    bash -n tests/test-kernel-reconcile-readonly.sh
+    bash tests/test-kernel-reconcile-readonly.sh
     grep -Fq 'grub_bls_directory="/grub2/davcos-entries"' system_files/usr/libexec/davcos/reconcile-kernel-entries
     grep -Fq 'grubenv="$grub_dir/grubenv"' system_files/usr/libexec/davcos/reconcile-kernel-entries
     ! grep -Fq 'efi_grub_dir' system_files/usr/libexec/davcos/reconcile-kernel-entries

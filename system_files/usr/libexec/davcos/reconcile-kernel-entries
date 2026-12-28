@@ -43,9 +43,9 @@ fi
 
 # GRUB's blscfg reads the directory selected by the blsdir environment
 # variable, relative to the boot device. Keep OSTree-owned BLS files in
-# /boot/loader/entries and publish the complete DavCOS menu in a separate,
-# GRUB-only directory. OSTree therefore never interprets Bazzite alternatives
-# as additional deployments.
+# /boot/loader/entries strictly read-only and publish the complete DavCOS menu
+# in a separate, GRUB-only directory. OSTree therefore never interprets
+# Bazzite alternatives as additional deployments.
 #
 # "Current" is the pending deployment when one exists, otherwise index 0.
 # The booted flag never changes this role: manually booting a rollback must
@@ -117,8 +117,6 @@ entry_default_titles=()
 entry_alternate_titles=()
 entry_default_bls_names=()
 entry_alternate_bls_names=()
-source_entries=()
-source_titles=()
 declare -A deployment_entry_indices=()
 declare -A deployment_entry_serial_matches=()
 
@@ -251,8 +249,6 @@ for entry in "$bls_dir"/*.conf; do
         previous_serial_match="${deployment_entry_serial_matches[$deployment_key]}"
         if (( previous_serial_match == 1 || current_serial_match == 0 )); then
             log "keeping existing canonical BLS source for deployment $deployment_key; skipping alias $(basename "$entry")"
-            source_entries+=("$entry")
-            source_titles+=("$default_title")
             continue
         fi
         entry_index="$duplicate_entry_index"
@@ -267,8 +263,6 @@ for entry in "$bls_dir"/*.conf; do
     default_bls_name="davcos-${default_sort_key}-cachyos.conf"
     alternate_bls_name="davcos-${alternate_sort_key}-bazzite.conf"
 
-    source_entries+=("$entry")
-    source_titles+=("$default_title")
     entries[$entry_index]="$entry"
     entry_options_lines[$entry_index]="$entry_options"
     entry_versions[$entry_index]="$entry_version"
@@ -314,6 +308,11 @@ trap restore_boot_mount EXIT
 if ((boot_was_readonly)); then
     mount -o remount,rw /boot || fail "cannot temporarily remount /boot read-write in the private mount namespace"
 fi
+
+# OSTree owns this BLS directory. Enforce read-only access inside the private
+# mount namespace so future changes cannot accidentally rewrite its entries.
+mount --bind "$bls_dir" "$bls_dir" || fail "cannot protect OSTree BLS entries with a private bind mount"
+mount -o remount,bind,ro "$bls_dir" || fail "cannot make OSTree BLS entries read-only in the private mount namespace"
 
 copy_if_different() {
     local source="$1"
@@ -393,39 +392,11 @@ for index in "${!entries[@]}"; do
     chmod 0644 "$default_bls" "$alternate_bls"
 done
 
-# Update titles on every valid OSTree-owned source entry, including aliases.
-# Their kernel arguments and paths are never changed.
-for index in "${!source_entries[@]}"; do
-    source_entry="${source_entries[$index]}"
-    source_title="${source_titles[$index]}"
-    temporary_source="$(mktemp "$bls_dir/.davcos-title.XXXXXX")"
-    if ! awk -v title="$source_title" '
-        BEGIN { replaced = 0 }
-        /^title[[:space:]]/ && !replaced {
-            print "title " title
-            replaced = 1
-            next
-        }
-        { print }
-        END { if (!replaced) exit 3 }
-    ' "$source_entry" > "$temporary_source"; then
-        rm -f "$temporary_source"
-        fail "could not normalize the title in $source_entry"
-    fi
-    if cmp -s "$temporary_source" "$source_entry"; then
-        rm -f "$temporary_source"
-    else
-        chmod --reference="$source_entry" "$temporary_source"
-        chown --reference="$source_entry" "$temporary_source"
-        mv -f "$temporary_source" "$source_entry"
-    fi
-done
-
 if command -v restorecon >/dev/null 2>&1; then
     restorecon -RF "$stage_dir" || fail "SELinux relabeling failed for staged GRUB entries"
     for index in "${!entries[@]}"; do
         restorecon -F "${entry_alternate_kernel_targets[$index]}" \
-            "${entry_alternate_initramfs_targets[$index]}" "${entries[$index]}" || \
+            "${entry_alternate_initramfs_targets[$index]}" || \
             fail "SELinux relabeling failed for generated boot artifacts"
     done
 fi
@@ -457,14 +428,6 @@ if [[ "$current_blsdir" != "$grub_bls_directory" ]]; then
 fi
 "$grub2_editenv" "$grubenv" list | grep -Fqx "blsdir=$grub_bls_directory" || \
     fail "GRUB environment does not contain the expected blsdir"
-
-# Remove only legacy DavCOS Bazzite fallback files from OSTree's directory.
-# New Bazzite entries live outside the OSTree-owned BLS directory.
-for legacy_entry in "$bls_dir"/davcos-*.conf "$bls_dir"/*-bazzite.conf "$bls_dir"/*~bazzite.conf; do
-    [[ -f "$legacy_entry" ]] || continue
-    rm -f -- "$legacy_entry"
-    log "removed legacy fallback from OSTree BLS directory: $(basename "$legacy_entry")"
-done
 
 sync
 log "reconciled ${#entries[@]} retained OSTree deployment(s)"

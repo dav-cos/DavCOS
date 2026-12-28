@@ -62,7 +62,7 @@ After the first successful build, install the immutable develop image in a dispo
     systemctl status davcos-kernel-reconcile.service
     findmnt /boot
 
-Confirm that the menu contains Current CachyOS, Current Bazzite, Rollback CachyOS, and Rollback Bazzite, and that /boot/loader/entries/ contains only OSTree-owned entries. Test all four boot paths and verify that /boot is read-only again after reconciliation.
+Confirm that the menu contains Current CachyOS, Current Bazzite, Rollback CachyOS, and Rollback Bazzite. Treat `/boot/loader/entries/` as strictly read-only: verify that its file contents and metadata are not changed by reconciliation. Test all four boot paths and verify that `/boot` is read-only again after reconciliation.
 
 For the NVIDIA image, also verify both kernel module sets and their signatures:
 
@@ -80,4 +80,4 @@ The module signer must be the DavCOS Secure Boot certificate. On the MSI Vector 
 
 .github/workflows/build-kernel-prototype.yml and Containerfile.kernel-prototype remain available as a manual kernel-only validation path. They reuse build_files/build-kernel.sh and build_files/finalize-kernel-image.sh, but do not install NVIDIA modules. The workflow publishes only to the separate davcos-kernel-prototype package and does not change either production image tag.
 
-The four-entry GRUB menu, the corrected blsdir=/grub2/davcos-entries value in /boot/grub2/grubenv, the separate DavCOS BLS directory, and restoration of /boot to read-only have already been validated in the disposable UEFI/Secure Boot VM. Full production-image CI and hardware validation remain outstanding.
+The four-entry GRUB menu, the corrected `blsdir=/grub2/davcos-entries` value in `/boot/grub2/grubenv`, the separate DavCOS BLS directory, and restoration of `/boot` to read-only have been validated in the UEFI/Secure Boot VM. The production AMD image has passed all four boot-path tests; NVIDIA hardware validation remains outstanding.
