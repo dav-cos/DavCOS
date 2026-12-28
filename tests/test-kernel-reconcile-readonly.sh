@@ -21,7 +21,8 @@ for forbidden in \
     'legacy_entry' \
     'mv -f "$temporary_source" "$source_entry"' \
     'chmod --reference="$source_entry"' \
-    'chown --reference="$source_entry"'; do
+    'chown --reference="$source_entry"' \
+    '"${entries[$index]}"'; do
     if grep -Fq -- "$forbidden" "$script"; then
         fail "forbidden OSTree BLS mutation pattern found: $forbidden"
     fi
