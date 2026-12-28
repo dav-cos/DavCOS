@@ -22,7 +22,7 @@ The production image definitions remain deliberately unchanged:
 
 The bootable prototype is defined by `Containerfile.kernel-prototype`, `build_files/build-kernel-prototype.sh`, `.github/workflows/build-kernel-prototype.yml`, `system_files/usr/libexec/davcos/reconcile-kernel-entries`, and the related systemd units. It builds only from `dev` and publishes to the separate `davcos-kernel-prototype` image name. Its reconciler reads OSTree-owned entries, resolves each deployment link, copies the Bazzite alternate kernel artifacts, and creates a complete GRUB-only BLS directory. The GRUB environment variable `blsdir=grub2/davcos-entries` directs `blscfg` to that directory instead of OSTree's `/boot/loader/entries/`. OSTree's original entries are retained and have only their `title` fields normalized; their kernel paths and complete `options` lines remain unchanged. The separate GRUB directory contains a CachyOS and Bazzite entry for each retained deployment and is atomically staged before publication. Distinct descending numeric filename prefixes enforce the complete menu order directly: Current CachyOS, Current Bazzite, then each Rollback deployment's CachyOS and Bazzite entries. Every generated entry has its own numeric prefix; the ordering does not depend on RPM's special tilde comparison.
 
-The boot-time reconciler and additive OSTree finalization hook are enabled only in this prototype. The path unit watches both versioned OSTree BLS directories and `/boot/grub2/grubenv`; changes to the latter trigger a check that restores the expected `blsdir` selection if needed. The service uses a private mount namespace to preserve the host's read-only `/boot` state. See [CachyOS prototype build notes](KERNEL-PROTOTYPE-BUILD.md) for the detailed lifecycle and validation procedure.
+The boot-time reconciler and additive OSTree finalization hook are enabled only in this prototype. The path unit watches both versioned OSTree BLS directories and `the active GRUB environment block`; changes to the latter trigger a check that restores the expected `blsdir` selection if needed. The service uses a private mount namespace to preserve the host's read-only `/boot` state. See [CachyOS prototype build notes](KERNEL-PROTOTYPE-BUILD.md) for the detailed lifecycle and validation procedure.
 
 All regular runtime helpers under `system_files/usr/libexec/davcos/` must retain Git mode `100755`. The prototype workflow checks every helper for executable permissions and runs Bash syntax validation before the image build.
 
@@ -38,6 +38,46 @@ The isolated test established the following constraints:
 6. Verify the image with `bootc container lint`.
 
 The rename to `vmlinuz.alternate` is an image-layout convention. The prototype's boot-time reconciler now turns that artifact into a selectable BLS entry after the deployment has successfully booted. The image build itself does not write deployment-specific boot entries.
+
+## Fedora GRUB 2.12 BLS and environment-block behavior
+
+Fedora's GRUB BLS implementation selects the entry directory through the `blsdir`
+environment variable. The value is relative to the boot filesystem; for this
+prototype it is `grub2/davcos-entries`. If `blsdir` is absent, GRUB falls back
+to its default `loader/entries` directory.
+
+The BLS parser scans `.conf` files and creates a Linux menu item when it finds
+a `linux` directive (or a UKI item when it finds `efi`). The kernel command
+line is taken from `options` (or the configured default kernel options), and
+one or more `initrd` directives are accepted. Fedora's GRUB implementation
+orders entries by their filenames using RPM version comparison; the BLS
+`version` field is not the ordering mechanism. DavCOS therefore keeps its
+distinct, fixed-width numeric filename prefixes. No change to that ordering
+scheme is required.
+
+The GRUB environment-block location is platform-dependent:
+
+- UEFI Fedora GRUB first loads `${config_directory}/grubenv`, which for this
+  installation is `/boot/efi/EFI/fedora/grubenv`. Only if that file is absent
+  does the generated configuration fall back to `$prefix/grubenv`.
+- BIOS uses `/boot/grub2/grubenv`.
+
+The reconciler must write the environment block that the active GRUB
+configuration actually loads. Writing only `/boot/grub2/grubenv` on this UEFI
+system leaves `blsdir` unchanged from GRUB's perspective: GRUB continues to
+scan the default OSTree `loader/entries` directory, which explains why the
+generated Bazzite entries are not shown even though the files exist in
+`/boot/grub2/davcos-entries/`.
+
+The runtime helper now selects the UEFI path when
+`/sys/firmware/efi` exists, verifies that `/boot/efi` is mounted, and uses the
+BIOS path otherwise. The systemd path unit watches both locations, while the
+service requires both boot filesystems to be mounted before reconciliation.
+
+References:
+- [Fedora Boot Loader Specification by Default](https://fedoraproject.org/wiki/Changes/BootLoaderSpecByDefault)
+- [Fedora GRUB configuration layout](https://fedoraproject.org/wiki/Changes/UnifyGrubConfig)
+- [GRUB 2 source](https://github.com/rhboot/grub2)
 
 ## bootc, GRUB, and bootupd responsibilities
 
@@ -101,9 +141,9 @@ The reconciler processes all retained deployments represented by valid original 
 - Original OSTree BLS files remain in `/boot/loader/entries/`. DavCOS normalizes their titles to `DavCOS (CachyOS <release>)` or `DavCOS Rollback (CachyOS <release>)`; no boot arguments or kernel paths are changed.
 - DavCOS writes both kernel choices for every retained deployment into the dedicated `/boot/grub2/davcos-entries/` directory. The directory is not scanned by OSTree. GRUB's `blsdir` variable is set to the boot-device-relative path `grub2/davcos-entries`, causing `blscfg` to load only the DavCOS menu directory. The generated BLS copies preserve each source entry's exact `options` line and `version` metadata.
 - Generated filenames use distinct, fixed-width descending numeric prefixes rather than OSTree's variable entry numbers. Each deployment receives two consecutive positions: CachyOS first, then Bazzite. The Current deployment receives the highest pair; Rollback deployments follow in OSTree index order. This makes the complete menu order explicit without relying on a `~bazzite` suffix. The prototype workflow validates the exact filename templates and tests the resulting descending order with a regression fixture.
-- The generated directory is staged completely and swapped into place only after all kernel artifacts are copied. The reconciler refuses to replace an existing directory unless it contains the DavCOS ownership marker. It updates `/boot/grub2/grubenv` only when `blsdir` differs from the expected value.
+- The generated directory is staged completely and swapped into place only after all kernel artifacts are copied. The reconciler refuses to replace an existing directory unless it contains the DavCOS ownership marker. It updates `the active GRUB environment block` only when `blsdir` differs from the expected value.
 - During migration, only legacy DavCOS Bazzite fallback files (`davcos-*.conf`, `*-bazzite.conf`, and `*~bazzite.conf`) are removed from OSTree's BLS directory, and only after the new GRUB directory and `blsdir` setting are published. OSTree-owned original entries and duplicate deployment links are not deleted by the reconciler.
-- The path unit watches both OSTree bootversion entry directories and `/boot/grub2/grubenv`. This catches deploy/undeploy changes and repairs a changed GRUB directory selection. The service waits two seconds for OSTree transactions to settle; a repeated run does not rewrite `grubenv` when `blsdir` is already correct.
+- The path unit watches both OSTree bootversion entry directories and `the active GRUB environment block`. This catches deploy/undeploy changes and repairs a changed GRUB directory selection. The service waits two seconds for OSTree transactions to settle; a repeated run does not rewrite `grubenv` when `blsdir` is already correct.
 - Before changing boot files, the script checks the required alternate-artifact space and preserves a 32 MiB reserve. It uses `PrivateMounts=yes` to temporarily remount `/boot` read-write in its private mount namespace and restores the host's original read-only state.
 - Leave `bootloader-update.service`, bootupd, shim, and the main GRUB configuration under their existing owners. No `grub2-mkconfig` invocation is used.
 
@@ -125,7 +165,7 @@ The workflow publishes the test image to `ghcr.io/dav-cos/davcos-kernel-prototyp
 
 **Included in the prototype:** a deployment-aware reconciler invoked after successful OSTree staged-deployment finalization and during normal boot. It creates a separate GRUB BLS directory containing CachyOS and Bazzite choices for each retained deployment, then points GRUB's `blsdir` variable at that directory. The original OSTree entries remain separate and have their titles normalized to the DavCOS naming scheme. Distinct descending numeric filename prefixes enforce the menu order. **Not included:** stale kernel-artifact cleanup, NVIDIA modules, or any change to production Containerfiles. The finalization hook has previously passed its controlled invocation test; the revised GRUB-directory design still needs a fresh VM validation.
 
-For VM validation, use a disposable UEFI VM with Secure Boot enabled and the DavCOS MOK already enrolled. Take a snapshot, install the immutable prototype image reference reported in the Actions summary, and boot it. Confirm `grub2-editenv /boot/grub2/grubenv list` reports `blsdir=grub2/davcos-entries`, verify the four generated entries and their titles, and confirm `/boot/loader/entries/` contains only OSTree-owned entries (no DavCOS Bazzite fallback files). Select both kernel choices for Current and Rollback and verify `uname -r` and `bootc status`. Also confirm `ostree admin status --json` does not gain additional records merely because the Bazzite menu entries exist, and that `/boot` remains read-only in the host mount namespace. Test deployment update, rollback, and pruning before considering stale-artifact cleanup. Do not test this image on the production installation.
+For VM validation, use a disposable UEFI VM with Secure Boot enabled and the DavCOS MOK already enrolled. Take a snapshot, install the immutable prototype image reference reported in the Actions summary, and boot it. Confirm `grub2-editenv the active GRUB environment block list` reports `blsdir=grub2/davcos-entries`, verify the four generated entries and their titles, and confirm `/boot/loader/entries/` contains only OSTree-owned entries (no DavCOS Bazzite fallback files). Select both kernel choices for Current and Rollback and verify `uname -r` and `bootc status`. Also confirm `ostree admin status --json` does not gain additional records merely because the Bazzite menu entries exist, and that `/boot` remains read-only in the host mount namespace. Test deployment update, rollback, and pruning before considering stale-artifact cleanup. Do not test this image on the production installation.
 
 ## RakuOS reference and what DavCOS should reuse
 
