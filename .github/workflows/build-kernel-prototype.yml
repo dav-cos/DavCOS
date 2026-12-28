@@ -2,15 +2,6 @@
 name: Build CachyOS kernel prototype
 
 on:
-  push:
-    branches:
-      - dev
-    paths:
-      - "Containerfile.kernel-prototype"
-      - "build_files/**"
-      - "system_files/**"
-      - "tests/**"
-      - ".github/workflows/build-kernel-prototype.yml"
   workflow_dispatch:
 
 permissions:
@@ -43,7 +34,7 @@ jobs:
         run: |
           set -euo pipefail
 
-          bash -n build_files/build-kernel-prototype.sh
+          bash -n build_files/build-kernel.sh
 
           mapfile -d '' -t libexec_scripts < <(find system_files/usr/libexec/davcos -type f -print0)
           if (( ${#libexec_scripts[@]} == 0 )); then
@@ -255,7 +246,7 @@ jobs:
           podman image inspect "${IMAGE}:${GITHUB_SHA}" \
             --format 'Built image ID: {{.Id}}'
           podman run --rm --entrypoint /usr/bin/cat \
-            "${IMAGE}:${GITHUB_SHA}" /usr/share/davcos/kernel-prototype.txt
+            "${IMAGE}:${GITHUB_SHA}" /usr/share/davcos/kernel-stack.txt
 
       - name: Login to GHCR
         env:
