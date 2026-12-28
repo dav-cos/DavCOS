@@ -41,7 +41,9 @@ done
 # Force the Open Kernel Module source for Blackwell. RPM Fusion builds it
 # through the stable akmod-nvidia package when this macro is defined.
 install -d -m 0755 /etc/rpm
-printf '%%_with_kmod_nvidia_open 1\n' > /etc/rpm/macros.nvidia-kmod
+cat > /etc/rpm/macros.nvidia-kmod <<'EOF'
+%_with_kmod_nvidia_open 1
+EOF
 
 echo "Enabling RPM Fusion repositories for Fedora ${FEDORA_VERSION}..."
 dnf5 -y install \
