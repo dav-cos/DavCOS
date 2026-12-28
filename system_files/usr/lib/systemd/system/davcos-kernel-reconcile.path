@@ -1,7 +1,7 @@
 [Unit]
 Description=Watch OSTree BLS and GRUB state for DavCOS kernel choices
 Documentation=https://github.com/dav-cos/DavCOS/blob/dev/docs/KERNEL-BOOT-ARCHITECTURE.md
-After=local-fs.target ostree-remount.service
+After=local-fs.target boot-efi.mount ostree-remount.service
 ConditionPathExists=/usr/share/davcos/kernel-prototype.txt
 
 [Path]
@@ -10,7 +10,9 @@ ConditionPathExists=/usr/share/davcos/kernel-prototype.txt
 # changes are observed regardless of which bootversion is currently active.
 PathChanged=/boot/loader.0/entries
 PathChanged=/boot/loader.1/entries
-# Reconcile if bootupd or another tool changes GRUB's environment block.
+# Watch both Fedora's UEFI environment block and the BIOS fallback. The
+# reconciler selects the active one according to the boot mode.
+PathChanged=/boot/efi/EFI/fedora/grubenv
 PathChanged=/boot/grub2/grubenv
 Unit=davcos-kernel-reconcile.service
 
