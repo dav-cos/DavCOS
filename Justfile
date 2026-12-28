@@ -32,6 +32,19 @@ check:
         test -x "$script" || { echo "Missing executable bit: $script" >&2; exit 1; }
         bash -n "$script"
     done
+    mapfile -d '' -t runtime_helpers < <(find system_files/usr/libexec/davcos -type f -print0)
+    for helper in "${runtime_helpers[@]}"; do
+        test -x "$helper" || { echo "Missing executable bit: $helper" >&2; exit 1; }
+        bash -n "$helper"
+    done
+    grep -Fq 'grub_bls_directory="/grub2/davcos-entries"' system_files/usr/libexec/davcos/reconcile-kernel-entries
+    grep -Fq 'grubenv="$grub_dir/grubenv"' system_files/usr/libexec/davcos/reconcile-kernel-entries
+    ! grep -Fq 'efi_grub_dir' system_files/usr/libexec/davcos/reconcile-kernel-entries
+    grep -Fqx 'PathChanged=/boot/grub2/grubenv' system_files/usr/lib/systemd/system/davcos-kernel-reconcile.path
+    grep -Fq '%_with_kmod_nvidia_open 1' build_files/install-nvidia.sh
+    grep -Fq 'akmods --force --kernels "$kernel_release" --akmod nvidia' build_files/install-nvidia.sh
+    grep -Fq 'bash /ctx/install-nvidia.sh' Containerfile.nvidia
+    ! grep -R -Fq 'AKMODS_NVIDIA_IMAGE' Containerfile.nvidia .github/workflows/build.yml
 
 # Fix Just Syntax
 [group('Just')]
