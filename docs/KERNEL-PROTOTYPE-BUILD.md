@@ -109,14 +109,12 @@ Its original `options`, `linux`, `initrd`, and other metadata are preserved.
 
 ### GRUB environment-block selection
 
-The `blsdir` setting must be written to the environment block loaded by the
-active Fedora GRUB configuration, not merely to a similarly named file under
-`/boot/grub2`. On UEFI, the generated GRUB configuration checks
-`${config_directory}/grubenv` first; in this installation that resolves to
-`/boot/efi/EFI/fedora/grubenv`. The `/boot/grub2/grubenv` location is the
-BIOS fallback. The reconciler selects the UEFI path when running under UEFI,
-requires the ESP to be mounted, and otherwise uses the BIOS path. The path
-unit watches both locations so external changes trigger reconciliation.
+The validated UEFI installation uses `/boot/grub2/grubenv` as the active
+persistent GRUB environment block. The reconciler reads and writes this file
+regardless of boot mode, and the systemd path unit watches the same location.
+The earlier assumption that `/boot/efi/EFI/fedora/grubenv` was the active
+environment block on this system was incorrect; do not use that path for the
+DavCOS `blsdir` setting.
 
 ### Separate GRUB BLS directory
 
@@ -129,8 +127,9 @@ The prototype does not place Bazzite fallback entries in OSTree's `/boot/loader/
 It sets the GRUB environment variable to the boot-device-relative directory:
 
 ```bash
-sudo grub2-editenv the active GRUB environment block list
-# blsdir=grub2/davcos-entries
+sudo grub2-editenv /boot/grub2/grubenv set blsdir=/grub2/davcos-entries
+sudo grub2-editenv /boot/grub2/grubenv list
+# blsdir=/grub2/davcos-entries
 ```
 
 Fedora GRUB's `blscfg` uses `blsdir` to select the BLS directory relative to the boot device. OSTree continues to create and maintain its own entries under `/boot/loader/entries/`, while GRUB reads only the DavCOS directory. This keeps menu-only alternatives outside OSTree's deployment discovery.
@@ -147,7 +146,7 @@ The directory is staged in full and then swapped into place. An ownership marker
 
 ### Service lifecycle and safety
 
-The path unit watches both `/boot/loader.0/entries` and `/boot/loader.1/entries`, covering OSTree's bootversion swaps and operations such as `ostree admin undeploy`. It also watches the UEFI and BIOS GRUB environment-block locations, so a changed GRUB BLS directory selection triggers reconciliation. The service waits two seconds for the OSTree bootloader transaction to settle.
+The path unit watches both `/boot/loader.0/entries` and `/boot/loader.1/entries`, covering OSTree's bootversion swaps and operations such as `ostree admin undeploy`. It also watches `/boot/grub2/grubenv`, so a changed GRUB BLS directory selection triggers reconciliation. The service waits two seconds for the OSTree bootloader transaction to settle.
 
 The finalization helper requires `SERVICE_RESULT=success` and invokes the reconciler through `unshare --mount --propagation private`. The service uses `PrivateMounts=yes`; the reconciler refuses to run unless `/boot` is a separate mount point, temporarily remounts it read-write only inside its private mount namespace, and restores its original read-only state. It preflights the required alternate-artifact space and preserves a 32 MiB reserve. It does not regenerate `grub.cfg`, invoke `grub2-mkconfig`, or replace bootupd, shim, or GRUB.
 
@@ -156,7 +155,7 @@ The finalization helper requires `SERVICE_RESULT=success` and invokes the reconc
 After installing the updated immutable prototype image in a disposable UEFI/Secure Boot VM:
 
 1. Confirm `systemctl status davcos-kernel-reconcile.service` reports a successful run.
-2. On UEFI, confirm `grub2-editenv /boot/efi/EFI/fedora/grubenv list` reports `blsdir=grub2/davcos-entries`.
+2. Confirm `grub2-editenv /boot/grub2/grubenv list` reports `blsdir=/grub2/davcos-entries`.
 3. Confirm `/boot/grub2/davcos-entries/` contains exactly two entries per retained deployment and that their titles and ordering are Current CachyOS, Current Bazzite, Rollback CachyOS, Rollback Bazzite.
 4. Confirm `/boot/loader/entries/` contains only OSTree-owned entries and no generated DavCOS Bazzite fallback files. Original OSTree entries must retain their exact `options`, `linux`, and `initrd` directives; only their titles are normalized.
 5. Confirm `ostree admin status --json` does not gain additional deployment records as a result of the Bazzite menu entries.
