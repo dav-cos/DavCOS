@@ -19,7 +19,18 @@ bls_dir="${loader_root}/entries"
 [[ -d /sysroot/ostree ]] || fail "OSTree metadata is unavailable under /sysroot"
 
 grub_dir=/boot/grub2
-grubenv="$grub_dir/grubenv"
+# Fedora's UEFI GRUB configuration loads config_directory/grubenv before
+# falling back to $prefix/grubenv. Keep the environment block synchronized
+# with the one the firmware-loaded GRUB configuration actually reads.
+if [[ -d /sys/firmware/efi ]]; then
+    efi_mount=/boot/efi
+    efi_grub_dir="$efi_mount/EFI/fedora"
+    mountpoint -q "$efi_mount" || fail "the EFI System Partition is not mounted at $efi_mount"
+    [[ -d "$efi_grub_dir" ]] || fail "Fedora GRUB EFI directory is missing: $efi_grub_dir"
+    grubenv="$efi_grub_dir/grubenv"
+else
+    grubenv="$grub_dir/grubenv"
+fi
 grub_entries_dir="$grub_dir/davcos-entries"
 grub_bls_directory="grub2/davcos-entries"
 grub2_editenv="$(command -v grub2-editenv || true)"
