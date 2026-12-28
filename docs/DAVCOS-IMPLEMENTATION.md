@@ -283,23 +283,38 @@ Before writing BLS files, the script calculates the aggregate size of alternate 
 The systemd unit sets `PrivateMounts=yes`. The script requires `/boot` to be a separate mount point, temporarily remounts it read-write inside the service's private mount namespace, and restores its original read-only state before exiting. It fails closed if the deployment link, BLS entry, artifact paths, or kernel layout are ambiguous or missing.
 
 The finalization hook is installed as an additive drop-in at `system_files/usr/lib/systemd/system/ostree-finalize-staged.service.d/10-davcos-kernel-reconcile.conf`. The drop-in invokes the helper explicitly through `/usr/bin/bash` because direct systemd execution of the script failed with `203/EXEC` in the VM despite correct Unix permissions and SELinux file context. The helper checks `SERVICE_RESULT=success` as the indicator that OSTree finalization succeeded, then launches the reconciler with `--pending` through `unshare --mount --propagation private`. It deliberately does not require `EXIT_CODE` or `EXIT_STATUS`: a VM update test showed both unset while `SERVICE_RESULT=success`, which is expected for this `RemainAfterExit` oneshot unit without a main process. The previous three-variable check therefore skipped a successful finalization; the guard has been corrected and is also asserted by the prototype CI workflow. A fresh staged-update test is required to confirm that the pending deployment's CachyOS and Bazzite entries are generated before reboot. This prepares the pending deployment's CachyOS and Bazzite entries before reboot. The explicit Bash invocation and reconciliation have been exercised successfully in the disposable VM after a staged update was finalized. The regular boot-time service uses `--booted` as a safety net. A complete reboot/update/rollback/pruning cycle remains to be validated. No stale-entry cleanup is implemented; OSTree retention and garbage-collection behavior must be validated before cleanup is considered.
-## Production migration status
+## Production kernel and NVIDIA integration
 
-The production `Containerfile` and `Containerfile.nvidia` now invoke the shared CachyOS kernel build. Both images sign the CachyOS kernel and retained Bazzite kernel with the DavCOS MOK, preserve the Bazzite kernel as `vmlinuz.alternate`, and enable the deployment-aware GRUB reconciler. The NVIDIA Containerfile additionally builds and signs RPM Fusion Open Kernel Modules for both kernel releases. The first integrated production CI build and UEFI/Secure Boot VM validation remain outstanding.
+The production AMD and NVIDIA Containerfiles now share the CachyOS kernel build. Both images:
 
-The four Current/Rollback × CachyOS/Bazzite boot paths, the blsdir=/grub2/davcos-entries selection stored in /boot/grub2/grubenv, and restoration of /boot to read-only have been manually validated in the kernel-only UEFI prototype. The same reconciler is now enabled in production image builds; integrated image and hardware validation remain outstanding.
+- Install the standard CachyOS kernel and its matching development package.
+- Sign the CachyOS kernel image and retained Bazzite kernel image with the DavCOS MOK.
+- Keep CachyOS as the sole canonical vmlinuz and preserve Bazzite as vmlinuz.alternate.
+- Generate and validate both initramfs images.
+- Enable the deployment-aware GRUB reconciler, the OSTree finalization hook, and the GRUB environment path watcher.
+- Retain the public DavCOS MOK certificate but never include the private signing key in the image.
 
+The NVIDIA Containerfile additionally installs RPM Fusion's stable akmod-nvidia package and NVIDIA CUDA userspace. It forces the Open Kernel Module source with the RPM macro in /etc/rpm/macros.nvidia-kmod, builds the modules against the exact CachyOS and Bazzite development trees, and verifies the DavCOS MOK signer for nvidia, nvidia_modeset, nvidia_uvm, and nvidia_drm. The main nvidia module must report the Dual MIT/GPL license. Both initramfs images are rebuilt with the NVIDIA modules included.
 
-## Bootable CachyOS kernel prototype
+The production build sequence is implemented by:
 
-The prototype remains separate from the production Containerfiles, but now reuses the common DavCOS system overlay and package setup. This keeps the VM test image representative of the shared desktop experience, including the SPICE clipboard integration and system-wide Secure Boot enrollment recipe.
+- build_files/build-kernel.sh: install and sign the dual-kernel stack.
+- build_files/install-nvidia.sh: install RPM Fusion drivers, compile and sign NVIDIA modules for both kernels, and rebuild both initramfs images.
+- build_files/finalize-kernel-image.sh: remove transient build-time /boot files after all kernel and module builds have completed.
+- .github/workflows/build.yml: supply the matching DavCOS MOK material to the image build and publish develop from dev.
 
-- `Containerfile.kernel-prototype` starts from the Bazzite DX stable base.
-- `build_files/build-kernel.sh` installs the standard `kernel-cachyos` and matching `kernel-cachyos-devel-matched` packages, signs the CachyOS and Bazzite kernel images with the DavCOS MOK, retains the Bazzite image as `vmlinuz.alternate`, and enables the boot-time reconciliation service.
-- Both initramfs images are checked with `lsinitrd`; the image must pass `bootc container lint`.
-- The public MOK certificate is retained in the image. Private signing material is supplied only as a build secret and is not copied into the image.
-- `.github/workflows/build-kernel-prototype.yml` runs for relevant pushes to `dev` and publishes immutable commit and moving `dev` tags to `ghcr.io/dav-cos/davcos-kernel-prototype`.
+The private key is passed to the build as temporary BuildKit material. The NVIDIA build copies it to the standard akmods signing path only while building modules, then removes it before the image layer is committed. Runtime kernel and driver updates are delivered as new bootc images with their matching prebuilt modules; the akmods service is therefore not enabled for runtime rebuilds.
 
-This boot layout is now shared by the production AMD and NVIDIA images. Each deployment has one canonical CachyOS kernel (`vmlinuz`) and a signed Bazzite alternate (`vmlinuz.alternate`). After a deployment successfully boots, `davcos-kernel-reconcile.service` copies the signed Bazzite alternate and its initramfs into that deployment's boot directory, creates the separate GRUB BLS entries, and updates the displayed titles to include kernel family and full version. The NVIDIA image additionally includes RPM Fusion Open Kernel Modules signed with the DavCOS MOK for both kernel releases. The first boot of a new deployment must succeed before its Bazzite fallback entry is generated; the previous bootc deployment remains the recovery path if it does not.
+The four Current/Rollback × CachyOS/Bazzite boot paths, the blsdir=/grub2/davcos-entries selection stored in /boot/grub2/grubenv, and restoration of /boot to read-only have been manually validated in the kernel-only UEFI prototype. The same reconciler is now enabled in both production images.
 
-To test it, create a snapshot of a disposable UEFI VM with the DavCOS MOK enrolled, run the workflow on `dev`, and use the immutable image reference from the Actions summary with `sudo bootc switch <image-reference>`. After boot, inspect `systemctl status davcos-kernel-reconcile.service`, the generated entries under `/boot/loader/entries`, and `findmnt /boot`. Select the Bazzite entry and verify `uname -r` and `bootc status`. Then run `sudo bootc upgrade`, stop `ostree-finalize-staged.service` for a controlled test, and inspect the journal and BLS entries before rebooting. Confirm the pending deployment is labeled primary, the old booted deployment is labeled rollback, and `/boot` remains read-only in the host namespace. The new finalization hook still requires this VM validation; do not remove stale entries or artifacts manually.
+## Remaining validation
+
+The production integration is committed to dev, but the first integrated production CI build has not yet been confirmed. Next validation steps:
+
+1. Build both davcos and davcos-nvidia from dev and confirm the build workflow passes bootc container lint.
+2. Install the develop AMD image in a disposable UEFI/Secure Boot VM. Verify all four GRUB entries and boot both current/rollback deployments with both kernel choices.
+3. Install the develop NVIDIA image in a disposable UEFI/Secure Boot VM. Verify all four module signers for both kernels, the initramfs contents, and nvidia-smi.
+4. Test the NVIDIA image on the MSI Vector 16 HX AI A2XW with the RTX 5080, including Wayland, CUDA/NVENC, suspend/resume, and external displays.
+5. Test deployment update, rollback, and pruning, then validate BTRFS snapshots and rollback before promoting stable.
+
+The manual kernel-only validation image remains available through Containerfile.kernel-prototype and .github/workflows/build-kernel-prototype.yml. It uses the same shared kernel build stages but does not install NVIDIA modules. Keep stale-entry and kernel-artifact cleanup disabled until OSTree retention and garbage-collection behavior has been validated.
