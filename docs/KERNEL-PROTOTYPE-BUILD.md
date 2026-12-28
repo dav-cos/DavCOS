@@ -147,7 +147,7 @@ The directory is staged in full and then swapped into place. An ownership marker
 
 ### Service lifecycle and safety
 
-The path unit watches both `/boot/loader.0/entries` and `/boot/loader.1/entries`, covering OSTree's bootversion swaps and operations such as `ostree admin undeploy`. It also watches `the active GRUB environment block`, so a changed GRUB BLS directory selection triggers reconciliation. The service waits two seconds for the OSTree bootloader transaction to settle.
+The path unit watches both `/boot/loader.0/entries` and `/boot/loader.1/entries`, covering OSTree's bootversion swaps and operations such as `ostree admin undeploy`. It also watches the UEFI and BIOS GRUB environment-block locations, so a changed GRUB BLS directory selection triggers reconciliation. The service waits two seconds for the OSTree bootloader transaction to settle.
 
 The finalization helper requires `SERVICE_RESULT=success` and invokes the reconciler through `unshare --mount --propagation private`. The service uses `PrivateMounts=yes`; the reconciler refuses to run unless `/boot` is a separate mount point, temporarily remounts it read-write only inside its private mount namespace, and restores its original read-only state. It preflights the required alternate-artifact space and preserves a 32 MiB reserve. It does not regenerate `grub.cfg`, invoke `grub2-mkconfig`, or replace bootupd, shim, or GRUB.
 
@@ -156,7 +156,7 @@ The finalization helper requires `SERVICE_RESULT=success` and invokes the reconc
 After installing the updated immutable prototype image in a disposable UEFI/Secure Boot VM:
 
 1. Confirm `systemctl status davcos-kernel-reconcile.service` reports a successful run.
-2. Confirm `grub2-editenv the active GRUB environment block list` reports `blsdir=grub2/davcos-entries`.
+2. On UEFI, confirm `grub2-editenv /boot/efi/EFI/fedora/grubenv list` reports `blsdir=grub2/davcos-entries`.
 3. Confirm `/boot/grub2/davcos-entries/` contains exactly two entries per retained deployment and that their titles and ordering are Current CachyOS, Current Bazzite, Rollback CachyOS, Rollback Bazzite.
 4. Confirm `/boot/loader/entries/` contains only OSTree-owned entries and no generated DavCOS Bazzite fallback files. Original OSTree entries must retain their exact `options`, `linux`, and `initrd` directives; only their titles are normalized.
 5. Confirm `ostree admin status --json` does not gain additional deployment records as a result of the Bazzite menu entries.
