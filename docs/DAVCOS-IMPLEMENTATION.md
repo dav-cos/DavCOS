@@ -12,9 +12,9 @@ DavCOS builds two OCI images from the same base:
 
 Both use `ghcr.io/ublue-os/bazzite-dx:stable`. The NVIDIA image does **not** use a separate NVIDIA Bazzite base.
 
-The NVIDIA production variant currently imports the prebuilt NVIDIA **open** kernel module and userspace RPMs from the matching Universal Blue `akmods-nvidia-open` image. `build_files/get-akmods-image.sh` inspects the actual kernel installed in Bazzite DX and derives the corresponding AKMODS image tag. This keeps the imported modules aligned with the current production base kernel ABI.
+The NVIDIA production variant now installs RPM Fusion's akmod-nvidia and userspace driver packages. The build forces the Open Kernel Module source for Blackwell, compiles modules against both the CachyOS and retained Bazzite kernel development trees, signs them with the DavCOS MOK, and rebuilds both initramfs images.
 
-The CachyOS kernel and RPM Fusion NVIDIA Open Kernel Module path have passed isolated build validation, but they have not yet replaced the production kernel or driver path. A separate bootable CachyOS prototype image is defined by `.github/workflows/build-kernel-prototype.yml` and `Containerfile.kernel-prototype`; it is published only under the `davcos-kernel-prototype` package for VM testing. See [Kernel and boot architecture](KERNEL-BOOT-ARCHITECTURE.md).
+The CachyOS kernel and RPM Fusion NVIDIA Open Kernel Module procedures have passed isolated build validation and are now wired into the production Containerfile and Containerfile.nvidia on dev. The optional kernel-only validation image remains available through a manual workflow for troubleshooting. See [Kernel and boot architecture](KERNEL-BOOT-ARCHITECTURE.md).
 
 ## Local builds
 
@@ -36,7 +36,7 @@ To specify a local image name and tag:
 ./build_files/build-nvidia.sh localhost/davcos-nvidia latest
 ```
 
-The current NVIDIA build requires Podman and network access to the public Bazzite DX and Universal Blue AKMODS registries.
+Both local image builds require Podman, network access to Bazzite DX/COPR/RPM Fusion, and the matching DavCOS MOK files supplied through DAVCOS_MOK_KEY_FILE and DAVCOS_MOK_CERT_FILE.
 
 ## Published tags
 
@@ -99,9 +99,9 @@ The remaining production work is intentionally staged:
 1. Build the isolated bootable CachyOS prototype from `dev` and install it only in a disposable UEFI/Secure Boot VM.
 2. Verify that the installed deployment boots the CachyOS kernel and that the Bazzite kernel and initramfs remain present as non-canonical artifacts.
 3. Prototype and validate a separate BLS entry for the Bazzite kernel on the same OSTree deployment; do not add automatic lifecycle hooks yet.
-4. Integrate CachyOS into the AMD production image only after the kernel boot and fallback-entry tests pass.
-5. Integrate RPM Fusion NVIDIA Open Kernel Modules against the exact CachyOS and Bazzite kernel-devel-matched packages in the NVIDIA image.
-6. Test both variants on their target hardware with Secure Boot enabled, then validate BTRFS snapshots and rollback before promoting `stable`.
+4. Build both production variants from dev and validate the shared CachyOS/Bazzite kernel layout and four-entry GRUB menu in a disposable UEFI/Secure Boot VM.
+5. Validate RPM Fusion NVIDIA Open Kernel Modules for both kernel releases, including signer metadata, initramfs contents, and nvidia-smi on the MSI RTX 5080 laptop.
+6. Test deployment update/rollback/pruning and BTRFS snapshots before promoting stable.
 
 The prototype workflow is restricted to `dev`, publishes to a separate GHCR image name, and never changes the production `davcos` or `davcos-nvidia` tags.
 
@@ -287,7 +287,7 @@ The finalization hook is installed as an additive drop-in at `system_files/usr/l
 
 The production `Containerfile` and `Containerfile.nvidia` have not yet been changed to install CachyOS. The standard image still uses the Bazzite DX kernel. The NVIDIA image still imports the matching Universal Blue AKMODS payload. The alternate-kernel BLS reconciler is enabled only in the separate prototype image.
 
-The four Current/Rollback × CachyOS/Bazzite boot paths, the `blsdir=/grub2/davcos-entries` selection stored in `/boot/grub2/grubenv`, and restoration of `/boot` to read-only have now been manually validated in the prototype UEFI VM. Deployment update, rollback after an update, and pruning remain to be tested before stale-entry cleanup is designed. Only after the lifecycle tests pass should the CachyOS kernel and RPM Fusion NVIDIA build be integrated into the production images.
+The four Current/Rollback × CachyOS/Bazzite boot paths, the blsdir=/grub2/davcos-entries selection stored in /boot/grub2/grubenv, and restoration of /boot to read-only have been manually validated in the kernel-only UEFI prototype. The same reconciler is now enabled in production image builds; integrated image and hardware validation remain outstanding.
 
 
 ## Bootable CachyOS kernel prototype

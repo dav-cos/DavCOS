@@ -1,179 +1,83 @@
-# CachyOS kernel prototype build notes
+# CachyOS kernel and RPM Fusion NVIDIA build
 
-## Manual build trigger from the default branch
+## Production build integration
 
-The prototype build workflow is maintained on `dev` and already exposes GitHub Actions' `workflow_dispatch` event. A small dispatch-only workflow may be kept on the repository's default branch (`main`) so maintainers can start the build from the Actions page without changing branches.
+The production Containerfile and Containerfile.nvidia now share the same kernel build pipeline on dev:
 
-The default-branch stub must call the Actions workflow-dispatch endpoint for `.github/workflows/build-kernel-prototype.yml` and explicitly set `ref=dev`. It needs the `actions: write` permission for its `GITHUB_TOKEN`. A `repository_dispatch` event is not suitable for this purpose: GitHub evaluates that event against the default branch, so it does not reliably select the `dev` workflow revision.
+1. build_files/build.sh installs the common DavCOS desktop packages and system overlay.
+2. build_files/build-kernel.sh installs the standard kernel-cachyos package and matching kernel-cachyos-devel-matched package, signs the CachyOS and Bazzite kernel images with the DavCOS MOK, retains Bazzite as vmlinuz.alternate, creates both initramfs images, and enables the deployment-aware GRUB reconciler.
+3. The NVIDIA Containerfile additionally runs build_files/install-nvidia.sh before finalization.
+4. build_files/finalize-kernel-image.sh removes transient build-time files from /boot only after all kernel and NVIDIA module builds have completed. The kernel and initramfs artifacts remain under /usr/lib/modules for bootc.
 
-The target workflow's existing `workflow_dispatch` trigger is sufficient; no additional event type is needed. The build job remains guarded by `github.ref == 'refs/heads/dev'` and continues to publish only the isolated prototype image.
+Both production images continue to use the same ghcr.io/ublue-os/bazzite-dx:stable base. The AMD image contains no NVIDIA driver stack. The NVIDIA image adds RPM Fusion userspace drivers and NVIDIA Open Kernel Modules built for both kernel releases.
 
-## Build-script execution
+## RPM Fusion NVIDIA Open Kernel Modules
 
-The first CI attempt for the bootable prototype (workflow run [50143092174](https://github.com/dav-cos/DavCOS/actions/runs/50143092174)) stopped at the Containerfile build-script invocation, before the kernel package installation stage.
+The NVIDIA build uses the stable RPM Fusion akmod-nvidia package and xorg-x11-drv-nvidia-cuda. It defines the following RPM macro in /etc/rpm/macros.nvidia-kmod:
 
-The failing command was:
+    %_with_kmod_nvidia_open 1
 
-```text
-/bin/sh: line 1: /ctx/build-kernel-prototype.sh: Permission denied
-exit status 126
-```
+This forces the Open Kernel Module source required by the RTX 5080/Blackwell GPU. The build does not install the separate akmod-nvidia-open package.
 
-The script is copied into an intermediate `scratch` stage and mounted into the Bazzite DX build stage. The build must not rely on the executable mode being preserved across that context copy.
+Both kernel development trees must be available:
 
-The Containerfile now invokes the script explicitly through Bash:
+- /usr/src/kernels/<CachyOS-release>
+- /usr/src/kernels/<Bazzite-release>
 
-```dockerfile
-RUN --mount=type=bind,from=ctx,source=/,target=/ctx \
-    --mount=type=secret,id=davcos-mok-key,target=/run/secrets/davcos-mok.key,required=true \
-    --mount=type=secret,id=davcos-mok-cert,target=/run/secrets/davcos-mok.der,required=true \
-    bash /ctx/build-kernel-prototype.sh
-```
+The image build configures the akmods signing paths with the DavCOS MOK pair, runs akmods --force separately for each kernel release, and verifies that nvidia, nvidia_modeset, nvidia_uvm, and nvidia_drm all report the expected DavCOS signer. It also checks that the main module has the Dual MIT/GPL license, confirming the Open Kernel Module variant.
 
-This changes only how the existing build script is launched. It does not change the kernel package selection, Secure Boot signing procedure, initramfs generation, or production images.
+The initramfs for both kernels is rebuilt with the four NVIDIA modules included and parsed with lsinitrd. The private signing key is removed before the image layer is committed; only the public certificate and signed module artifacts remain. The runtime akmods.service is not enabled because kernel and driver updates are delivered as complete bootc image updates with their matching prebuilt modules.
 
-## Runtime helper executable permissions
+The build temporarily creates /run/ostree-booted while installing the RPM Fusion akmod package to prevent its transaction hook from starting a nested build in the bootc image transaction. Explicit akmods invocations then build and install the kernel-specific module RPMs. Transient /boot/vmlinuz-<release> paths are kept until these builds finish because akmods checks that the target kernel is installed before it creates a module RPM.
 
-Every regular file installed from `system_files/usr/libexec/davcos/` is a runtime helper and must be committed with Git mode `100755`. The OSTree `ExecStopPost` drop-in invokes `reconcile-kernel-entries-after-finalize` through `/usr/bin/bash` explicitly. This avoids a VM-specific `203/EXEC` failure observed when systemd attempted to execute the script directly. The executable bit is still retained and checked by CI as a repository invariant and for any direct invocations elsewhere.
+## Secure Boot build material
 
-The prototype workflow checks the executable bit of every regular file in this directory after checkout and fails with the offending path if any helper is not executable. It also runs `bash -n` on each helper, so permission and syntax regressions are caught before signing material is prepared or the image is built. To repair the Git mode locally, use:
+Both production Containerfiles require the DavCOS MOK key and matching DER certificate as BuildKit secrets. The public certificate is installed at /usr/share/davcos/secureboot/MOK.der for the installed-system enrollment helper. The private key is used only while signing the kernel and NVIDIA modules and is not retained in the image.
 
-```bash
-chmod +x system_files/usr/libexec/davcos/*
-git diff --summary
-git ls-files --stage system_files/usr/libexec/davcos/
-```
+For local builds, provide the matching files through environment variables:
 
-The expected Git mode for each helper is `100755`. Keep the Containerfile's explicit Bash invocation for scripts copied through the scratch build-context stage; that build-time workaround is separate from the executable permissions required by installed runtime helpers.
+    export DAVCOS_MOK_KEY_FILE=/path/to/DavCOS-MOK.key
+    export DAVCOS_MOK_CERT_FILE=/path/to/MOK.der
 
-## Validation status
+    just build
+    ./build_files/build-nvidia.sh
 
-The failed run completed the following preliminary checks successfully:
+The GitHub image workflow uses the same BuildKit secret mounts. Pull-request builds create an ephemeral key pair because those images are not published; branch builds use the established DavCOS MOK pair. The workflow validates that the public and private keys match before building.
 
-- Shell syntax validation with `bash -n`.
-- Public MOK certificate retrieval with retries for transient network failures, a GitHub Contents API fallback, and SHA-256 verification.
-- Validation that the CI-provided private key matches the public certificate.
+## Build and verification
 
-The image build itself failed before running the script. Consequently:
+The normal image workflow builds both variants:
 
-- No CachyOS prototype image was built or pushed.
-- No new immutable prototype tag is available.
-- No VM installation or boot test should be attempted from that failed run.
+- ghcr.io/dav-cos/davcos:develop from dev
+- ghcr.io/dav-cos/davcos-nvidia:develop from dev
 
-The corrected workflow must pass the image build, image inspection, and GHCR publication steps before the VM test can proceed. Check the Actions summary for the immutable commit tag; do not use the moving `dev` tag for the first controlled test.
+The corresponding main builds publish latest; stable remains a manual promotion from main.
 
-The current workflow also runs `bash -n` against `build-kernel-prototype.sh`, `reconcile-kernel-entries`, `reconcile-kernel-entries-after-finalize`, and the SPICE clipboard bridge before starting the image build. It then executes the clipboard regression test and verifies the relevant systemd units. A syntax-check failure stops the job before signing material is prepared or an image build is attempted.
+After the first successful build, install the immutable develop image in a disposable UEFI/Secure Boot VM. Verify the common kernel and GRUB integration:
 
-## Scope and safety
+    bootc status
+    uname -r
+    grub2-editenv /boot/grub2/grubenv list
+    find /boot/grub2/davcos-entries -maxdepth 1 -type f -name '*.conf' -print
+    systemctl status davcos-kernel-reconcile.service
+    findmnt /boot
 
-The prototype remains isolated from `Containerfile` and `Containerfile.nvidia`. It publishes only to `ghcr.io/dav-cos/davcos-kernel-prototype` from the `dev` branch. The production image definitions and `main` branch are not modified by this fix.
+Confirm that the menu contains Current CachyOS, Current Bazzite, Rollback CachyOS, and Rollback Bazzite, and that /boot/loader/entries/ contains only OSTree-owned entries. Test all four boot paths and verify that /boot is read-only again after reconciliation.
 
+For the NVIDIA image, also verify both kernel module sets and their signatures:
 
-## Shared DavCOS system features
+    for kernel in /usr/lib/modules/*; do
+        release="${kernel##*/}"
+        for module in nvidia nvidia_modeset nvidia_uvm nvidia_drm; do
+            modinfo -k "$release" -F signer "$module"
+        done
+    done
+    nvidia-smi
 
-The bootable prototype now runs the common `build_files/build.sh` before the CachyOS kernel build. Its build context includes both `build_files/` and `system_files/`, so the prototype receives the same shared packages and system overlay as the regular AMD image.
+The module signer must be the DavCOS Secure Boot certificate. On the MSI Vector 16 HX AI A2XW, validate the RTX 5080, Wayland session, CUDA/NVENC, suspend/resume, external displays, and both kernel choices with Secure Boot enabled.
 
-This includes:
+## Kernel-only validation image
 
-- `spice-vdagent`, `wl-clipboard`, and `xclip`;
-- the `davcos-spice-clipboard.service` user unit and its Wayland-to-X11 bridge;
-- the system-wide `ujust enroll-secure-boot-keys` recipe and its MOK enrollment helper.
+.github/workflows/build-kernel-prototype.yml and Containerfile.kernel-prototype remain available as a manual kernel-only validation path. They reuse build_files/build-kernel.sh and build_files/finalize-kernel-image.sh, but do not install NVIDIA modules. The workflow publishes only to the separate davcos-kernel-prototype package and does not change either production image tag.
 
-The Containerfile checks that these files and packages are present in the final image. This prevents a future kernel-only prototype build from silently dropping the common DavCOS desktop integration.
-
-The SPICE clipboard bridge still requires a SPICE display and the `com.redhat.spice.0` virtio-serial channel in the VM. Its guest-to-host path is specifically the Wayland clipboard to the X11 selection consumed by `spice-vdagent`; see [implementation notes](DAVCOS-IMPLEMENTATION.md#spice-clipboard-integration).
-
-
-## Automatic BLS reconciliation
-
-The bootable prototype includes a deployment-aware reconciler invoked by both an OSTree finalization hook and a boot-time safety service. Its design deliberately separates OSTree's deployment metadata from GRUB's complete kernel menu:
-
-- Runtime script: `system_files/usr/libexec/davcos/reconcile-kernel-entries`.
-- Boot-time systemd unit: `system_files/usr/lib/systemd/system/davcos-kernel-reconcile.service`.
-- Path watcher: `system_files/usr/lib/systemd/system/davcos-kernel-reconcile.path`.
-- Finalization helper: `system_files/usr/libexec/davcos/reconcile-kernel-entries-after-finalize`.
-- OSTree drop-in: `system_files/usr/lib/systemd/system/ostree-finalize-staged.service.d/10-davcos-kernel-reconcile.conf`.
-- These units and helpers are installed only in the kernel prototype; they are not enabled in the production images.
-
-### OSTree source entries and deployment identity
-
-The reconciler reads original OSTree entries from the active `/boot/loader/entries/` directory (resolved through `/boot/loader`). It parses each exact `ostree=` argument and resolves the matching link under `/sysroot/ostree/boot.<n>/<stateroot>/<boot-checksum>/<serial>`. The link resolves to the actual deployment directory under `/sysroot/ostree/deploy/<stateroot>/deploy/`; the boot checksum is not assumed to equal the deployment checksum.
-
-Deployment roles come from `ostree admin status --json`: a unique pending deployment is Current; otherwise deployment index 0 is Current. Other retained deployments are Rollback. Repeated status records are deduplicated by `(stateroot, checksum, serial)`, while pending and index-0 roles are preserved. If multiple boot-link serials resolve to the same deployment directory, the reconciler creates only one kernel pair and prefers the BLS source whose link serial matches the deployment-directory serial. It does not delete OSTree-owned source entries or boot links.
-
-For every resolved deployment, the reconciler validates the canonical CachyOS kernel and initramfs, finds exactly one Bazzite `vmlinuz.alternate` and its matching `initramfs.img`, and copies the alternate artifacts into the same `/boot/ostree` deployment directory referenced by the source entry. The original OSTree BLS file receives only a normalized title:
-- `DavCOS (CachyOS <release>)`
-- `DavCOS Rollback (CachyOS <release>)`
-
-Its original `options`, `linux`, `initrd`, and other metadata are preserved.
-
-### GRUB environment-block selection
-
-The validated UEFI installation uses `/boot/grub2/grubenv` as the active
-persistent GRUB environment block. The reconciler reads and writes this file
-regardless of boot mode, and the systemd path unit watches the same location.
-The earlier assumption that `/boot/efi/EFI/fedora/grubenv` was the active
-environment block on this system was incorrect; do not use that path for the
-DavCOS `blsdir` setting.
-
-### Separate GRUB BLS directory
-
-The prototype does not place Bazzite fallback entries in OSTree's `/boot/loader/entries/` directory. That caused OSTree to treat alternate-kernel BLS files as additional deployment records. Instead, the reconciler publishes a complete menu under:
-
-```text
-/boot/grub2/davcos-entries/
-```
-
-It sets the GRUB environment variable to the boot-device-relative directory:
-
-```bash
-sudo grub2-editenv /boot/grub2/grubenv set blsdir=/grub2/davcos-entries
-sudo grub2-editenv /boot/grub2/grubenv list
-# blsdir=/grub2/davcos-entries
-```
-
-Fedora GRUB's `blscfg` uses `blsdir` to select the BLS directory relative to the boot device. OSTree continues to create and maintain its own entries under `/boot/loader/entries/`, while GRUB reads only the DavCOS directory. This keeps menu-only alternatives outside OSTree's deployment discovery.
-
-The GRUB directory contains a CachyOS and Bazzite entry for each retained deployment. Generated titles follow the agreed naming:
-- `DavCOS (CachyOS <release>)`
-- `DavCOS (Bazzite <release>)`
-- `DavCOS Rollback (CachyOS <release>)`
-- `DavCOS Rollback (Bazzite <release>)`
-
-Every generated entry receives a distinct, fixed-width numeric filename prefix. GRUB's descending BLS filename ordering therefore produces Current CachyOS first, Current Bazzite second, then each Rollback deployment's CachyOS and Bazzite entries in OSTree index order. The scheme does not depend on the RPM tilde comparison or on BLS `version`/`sort-key` metadata. The original BLS `version` metadata and exact `options` line are copied into both generated entries.
-
-The directory is staged in full and then swapped into place. An ownership marker prevents DavCOS from replacing an unrelated directory. The reconciler updates `grubenv` only when the `blsdir` value differs, so its own path-watch event settles after one additional run. After the new directory and `blsdir` are published, it removes only legacy DavCOS fallback filenames from OSTree's directory: `davcos-*.conf`, `*-bazzite.conf`, and `*~bazzite.conf`. It does not remove original OSTree entries, stale deployment artifacts, or unrelated files.
-
-### Service lifecycle and safety
-
-The path unit watches both `/boot/loader.0/entries` and `/boot/loader.1/entries`, covering OSTree's bootversion swaps and operations such as `ostree admin undeploy`. It also watches `/boot/grub2/grubenv`, so a changed GRUB BLS directory selection triggers reconciliation. The service waits two seconds for the OSTree bootloader transaction to settle.
-
-The finalization helper requires `SERVICE_RESULT=success` and invokes the reconciler through `unshare --mount --propagation private`. The service uses `PrivateMounts=yes`; the reconciler refuses to run unless `/boot` is a separate mount point, temporarily remounts it read-write only inside its private mount namespace, and restores its original read-only state. It preflights the required alternate-artifact space and preserves a 32 MiB reserve. It does not regenerate `grub.cfg`, invoke `grub2-mkconfig`, or replace bootupd, shim, or GRUB.
-
-### VM validation checklist
-
-After installing the updated immutable prototype image in a disposable UEFI/Secure Boot VM:
-
-1. Confirm `systemctl status davcos-kernel-reconcile.service` reports a successful run.
-2. Confirm `grub2-editenv /boot/grub2/grubenv list` reports `blsdir=/grub2/davcos-entries`.
-3. Confirm `/boot/grub2/davcos-entries/` contains exactly two entries per retained deployment and that their titles and ordering are Current CachyOS, Current Bazzite, Rollback CachyOS, Rollback Bazzite.
-4. Confirm `/boot/loader/entries/` contains only OSTree-owned entries and no generated DavCOS Bazzite fallback files. Original OSTree entries must retain their exact `options`, `linux`, and `initrd` directives; only their titles are normalized.
-5. Confirm `ostree admin status --json` does not gain additional deployment records as a result of the Bazzite menu entries.
-6. Select the Bazzite entry for Current and confirm `uname -r` reports the Bazzite release while `bootc status` identifies the Current deployment.
-7. Select the Bazzite entry for Rollback and confirm `bootc status` identifies the Rollback deployment.
-8. Confirm `findmnt /boot` reports read-only in the host namespace after reconciliation.
-9. Run `sudo bootc upgrade`; confirm the pending deployment is labeled Current in both kernel choices before reboot. Reboot and test both kernels, then test rollback and deployment pruning.
-
-Do not test automatic stale kernel-artifact cleanup yet. The reconciler deliberately leaves those artifacts untouched until OSTree retention, rollback, and garbage-collection behavior has been validated.
-
-## Finalization hook CI assertion
-
-The workflow validates both the finalization hook and the path watcher, including systemd unit syntax and the content comparisons that prevent path-trigger loops.
-
-The workflow validates the exact OSTree drop-in command:
-
-```ini
-ExecStopPost=-/usr/bin/bash /usr/libexec/davcos/reconcile-kernel-entries-after-finalize
-```
-
-The assertion intentionally includes both the explicit Bash interpreter, required to avoid the observed systemd `203/EXEC` failure, and the leading `-`, which makes this optional post-stop hook best-effort. A previous assertion checked the obsolete direct-execution form and caused the validation job to fail even though the installed drop-in was correct. The workflow also asserts the helper's exact `SERVICE_RESULT` guard (`if [[ "${SERVICE_RESULT:-}" != "success" ]]; then`) so a regression that again requires unset `EXIT_CODE` or `EXIT_STATUS` is caught before the image build. Keep both workflow assertions synchronized with the drop-in and helper whenever the hook changes.
+The four-entry GRUB menu, the corrected blsdir=/grub2/davcos-entries value in /boot/grub2/grubenv, the separate DavCOS BLS directory, and restoration of /boot to read-only have already been validated in the disposable UEFI/Secure Boot VM. Full production-image CI and hardware validation remain outstanding.
