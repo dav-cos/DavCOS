@@ -3,7 +3,7 @@ set -euo pipefail
 
 MOK_KEY="/run/secrets/davcos-mok.key"
 MOK_CERT_DER="/run/secrets/davcos-mok.der"
-WORK_DIR="$(mktemp -d /tmp/davcos-kernel-prototype.XXXXXX)"
+WORK_DIR="$(mktemp -d /tmp/davcos-kernel.XXXXXX)"
 trap 'rm -rf "$WORK_DIR"' EXIT
 
 for tool in dnf5 rpm sbsign sbverify openssl dracut lsinitrd; do
@@ -109,16 +109,10 @@ done
 
 install -D -m 0644 "$MOK_CERT_DER" /usr/share/davcos/secureboot/MOK.der
 
-# The bootc split-kernel image keeps kernel artifacts in /usr/lib/modules.
-# Remove build-generated /boot contents; bootc populates /boot per deployment.
-if [[ -d /boot ]]; then
-    find /boot -mindepth 1 -maxdepth 1 -exec rm -rf -- {} +
-fi
-
 dnf5 -y copr disable bieszczaders/kernel-cachyos
 dnf5 clean all
 
-# Enable the deployment-aware BLS reconciler only in the kernel prototype.
+# Enable the deployment-aware BLS reconciler in both production variants.
 RECONCILE_SCRIPT="/usr/libexec/davcos/reconcile-kernel-entries"
 RECONCILE_UNIT="/usr/lib/systemd/system/davcos-kernel-reconcile.service"
 RECONCILE_PATH="/usr/lib/systemd/system/davcos-kernel-reconcile.path"
@@ -170,16 +164,16 @@ fi
 }
 
 install -d -m 0755 /usr/share/davcos
-cat > /usr/share/davcos/kernel-prototype.txt <<EOF
-Prototype: CachyOS default with Bazzite kernel retained as non-canonical alternate
+cat > /usr/share/davcos/kernel-stack.txt <<EOF
+Kernel stack: CachyOS default with Bazzite kernel retained as non-canonical alternate
 CachyOS kernel: $CACHYOS_KERNEL_RELEASE
 Bazzite kernel: $BASE_KERNEL_RELEASE
 Boot entries: reconciled after staged finalization and during normal boot
-NVIDIA modules: not included
+NVIDIA modules: installed only in the NVIDIA image using RPM Fusion
 EOF
-chmod 0644 /usr/share/davcos/kernel-prototype.txt
+chmod 0644 /usr/share/davcos/kernel-stack.txt
 
-echo "CachyOS kernel prototype image preparation completed."
+echo "DavCOS kernel stack preparation completed."
 echo "Default kernel: $CACHYOS_KERNEL_RELEASE"
 echo "Retained Bazzite kernel: $BASE_KERNEL_RELEASE"
 echo "No BLS entries are written during the image build; runtime reconciliation handles retained deployments."

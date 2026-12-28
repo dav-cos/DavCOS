@@ -2,7 +2,7 @@
 Description=Watch OSTree BLS and GRUB state for DavCOS kernel choices
 Documentation=https://github.com/dav-cos/DavCOS/blob/dev/docs/KERNEL-BOOT-ARCHITECTURE.md
 After=local-fs.target boot-efi.mount ostree-remount.service
-ConditionPathExists=/usr/share/davcos/kernel-prototype.txt
+ConditionPathExists=/usr/share/davcos/kernel-stack.txt
 
 [Path]
 # OSTree alternates between boot.0 and boot.1 when swapping boot configurations.

@@ -1,2 +1,3 @@
-# Additional NVIDIA-specific desktop packages can be listed here.
-# The NVIDIA driver stack itself is installed from Universal Blue akmods.
+# NVIDIA driver packages are installed by build_files/install-nvidia.sh.
+# RPM Fusion builds the Open Kernel Modules for both DavCOS kernel releases
+# and signs them with the same DavCOS MOK used for the kernel images.

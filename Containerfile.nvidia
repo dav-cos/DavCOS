@@ -1,9 +1,6 @@
 # DavCOS NVIDIA image.
-# The base OS is exactly the same Bazzite DX image as the AMD variant.
-# The NVIDIA open kmod RPMs are taken from the matching Universal Blue akmods image.
-
-ARG AKMODS_NVIDIA_IMAGE
-FROM ${AKMODS_NVIDIA_IMAGE} AS akmods_nvidia
+# The base OS and CachyOS/Bazzite kernel stack are shared with the AMD variant.
+# RPM Fusion builds and signs NVIDIA Open Kernel Modules for both kernel ABIs.
 
 FROM scratch AS ctx
 COPY build_files /
@@ -15,11 +12,14 @@ FROM base AS davcos_nvidia
 ARG DAVCOS_VARIANT=nvidia
 
 RUN --mount=type=bind,from=ctx,source=/,target=/ctx \
-    --mount=type=bind,from=akmods_nvidia,source=/,target=/akmods \
     --mount=type=cache,dst=/var/cache \
     --mount=type=cache,dst=/var/log \
     --mount=type=tmpfs,dst=/tmp \
+    --mount=type=secret,id=davcos-mok-key,target=/run/secrets/davcos-mok.key,required=true \
+    --mount=type=secret,id=davcos-mok-cert,target=/run/secrets/davcos-mok.der,required=true \
     DAVCOS_VARIANT="${DAVCOS_VARIANT}" /ctx/build.sh \
-    && /ctx/install-nvidia.sh
+    && bash /ctx/build-kernel.sh \
+    && bash /ctx/install-nvidia.sh \
+    && bash /ctx/finalize-kernel-image.sh
 
 RUN --network=none bootc container lint
