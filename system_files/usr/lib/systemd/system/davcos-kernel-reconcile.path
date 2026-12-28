@@ -10,8 +10,9 @@ ConditionPathExists=/usr/share/davcos/kernel-prototype.txt
 # changes are observed regardless of which bootversion is currently active.
 PathChanged=/boot/loader.0/entries
 PathChanged=/boot/loader.1/entries
-# The active GRUB environment block on the validated UEFI and BIOS layouts
-# is /boot/grub2/grubenv.
+# DavCOS uses /boot/grub2/grubenv as its persistent GRUB environment block.
+# This location was confirmed against the active GRUB configuration in the
+# validated UEFI VM.
 PathChanged=/boot/grub2/grubenv
 Unit=davcos-kernel-reconcile.service
 
