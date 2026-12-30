@@ -5,7 +5,7 @@
 The production Containerfile and Containerfile.nvidia now share the same kernel build pipeline on dev:
 
 1. build_files/build.sh installs the common DavCOS desktop packages and system overlay.
-2. build_files/build-kernel.sh installs the standard kernel-cachyos package and matching kernel-cachyos-devel-matched package, signs the CachyOS and Bazzite kernel images with the DavCOS MOK, retains Bazzite as vmlinuz.alternate, creates both initramfs images, and enables the deployment-aware GRUB reconciler.
+2. build_files/build-kernel.sh enables the CachyOS COPR and installs the standard kernel-cachyos package plus matching kernel-cachyos-devel-matched package. COPR metadata and package retrieval use bounded retries for transient network/repository transport failures (four attempts with 10/20/40-second backoff, extended DNF timeouts, and no minimum transfer-rate cutoff). Non-transient package/configuration errors fail immediately. CachyOS remains mandatory: if it cannot be installed, the image build fails; there is no Bazzite-only fallback. The script then signs the CachyOS and Bazzite kernel images with the DavCOS MOK, retains Bazzite as vmlinuz.alternate, creates both initramfs images, and enables the deployment-aware GRUB reconciler.
 3. The NVIDIA Containerfile additionally runs build_files/install-nvidia.sh before finalization.
 4. build_files/finalize-kernel-image.sh removes transient build-time files from /boot only after all kernel and NVIDIA module builds have completed. The kernel and initramfs artifacts remain under /usr/lib/modules for bootc.
 
@@ -78,6 +78,6 @@ The module signer must be the DavCOS Secure Boot certificate. On the MSI Vector 
 
 ## Validation status
 
-The integrated production build has completed successfully. The AMD production image has passed all four Current/Rollback × CachyOS/Bazzite boot paths in a UEFI VM with Secure Boot enabled. The original OSTree BLS entries remain read-only during reconciliation.
+The integrated production build has completed successfully. CachyOS retrieval is mandatory; transient COPR/DNF transport failures receive bounded retries, while persistent or non-transient failures stop the build without publishing a Bazzite-only image. The AMD production image has passed all four Current/Rollback × CachyOS/Bazzite boot paths in a UEFI VM with Secure Boot enabled. The original OSTree BLS entries remain read-only during reconciliation.
 
 NVIDIA hardware validation remains pending on the MSI Vector 16 HX AI A2XW with its RTX 5080 Laptop GPU. Also pending are deployment update/rollback/pruning tests and BTRFS snapshot and rollback validation.
