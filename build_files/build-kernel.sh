@@ -45,8 +45,41 @@ if [[ -L /root ]]; then
     esac
 fi
 
-dnf5 -y copr enable bieszczaders/kernel-cachyos
-dnf5 -y install kernel-cachyos kernel-cachyos-devel-matched
+# Retry transient COPR/DNF transport failures without ever accepting a
+# build that lacks the required CachyOS kernel and matching development tree.
+run_dnf_with_retry() {
+    local label="$1"
+    shift
+    local attempt=1
+    local max_attempts=4
+    local delay=10
+    local log_file="$WORK_DIR/dnf-${label//[^a-zA-Z0-9]/_}.log"
+
+    while (( attempt <= max_attempts )); do
+        echo "${label}: attempt ${attempt}/${max_attempts}"
+        if dnf5 -y --setopt=timeout=120 --setopt=minrate=0 --setopt=retries=2 "$@" 2>&1 | tee "$log_file"; then
+            return 0
+        fi
+
+        if ! grep -Eiq 'Curl error|timed out|timeout was reached|temporary failure|could not resolve|connection (reset|refused|failed)|network is unreachable|failed to connect|HTTP error 5[0-9][0-9]|status code: 5[0-9][0-9]|less than [0-9]+ bytes/sec|failed to download files|repomd.xml.*(error|failed)' "$log_file"; then
+            echo "${label}: failure does not look like a transient network/repository transport error; not retrying." >&2
+            return 1
+        fi
+
+        if (( attempt == max_attempts )); then
+            echo "${label}: transient failure persisted after ${max_attempts} attempts." >&2
+            return 1
+        fi
+
+        echo "${label}: transient repository/network failure; retrying in ${delay}s..." >&2
+        sleep "$delay"
+        attempt=$((attempt + 1))
+        delay=$((delay * 2))
+    done
+}
+
+run_dnf_with_retry "Enable CachyOS COPR" copr enable bieszczaders/kernel-cachyos
+run_dnf_with_retry "Install CachyOS kernel" install kernel-cachyos kernel-cachyos-devel-matched
 rpm -q kernel-cachyos kernel-cachyos-core kernel-cachyos-devel-matched
 
 CACHYOS_KERNEL_RELEASE="$(rpm -q --qf '%{VERSION}-%{RELEASE}.%{ARCH}\n' kernel-cachyos-core)"
