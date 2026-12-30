@@ -9,7 +9,7 @@ DavCOS is a custom Linux distribution based on **Bazzite DX**, **Universal Blue*
 | ghcr.io/dav-cos/davcos | AMD / Mesa | develop from dev, latest from main |
 | ghcr.io/dav-cos/davcos-nvidia | NVIDIA | develop from dev, latest from main |
 
-Both images derive from `ghcr.io/ublue-os/bazzite-dx:stable` and require the signed CachyOS default kernel; transient COPR/DNF transport failures are retried with bounded backoff, but a build never falls back to a Bazzite-only image. Both use the signed CachyOS default kernel with the signed Bazzite kernel retained as an alternate. The NVIDIA variant adds RPM Fusion NVIDIA Open Kernel Modules built and signed for both kernel releases with the DavCOS MOK. The `stable` tag is promoted manually.
+Both images derive from `ghcr.io/ublue-os/bazzite-dx:stable` and require the signed CachyOS default kernel, with the signed Bazzite kernel retained as an alternate. Transient CachyOS COPR/DNF transport failures are retried with bounded backoff; a build never falls back to a Bazzite-only image. The NVIDIA variant adds RPM Fusion NVIDIA Open Kernel Modules built and signed for both kernel releases with the DavCOS MOK. The `stable` tag is promoted manually.
 
 ## GitHub Actions
 
