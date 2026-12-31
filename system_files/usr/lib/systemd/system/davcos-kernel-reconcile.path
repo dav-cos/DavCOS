@@ -1,0 +1,19 @@
+[Unit]
+Description=Watch OSTree BLS and GRUB state for DavCOS kernel choices
+Documentation=https://github.com/dav-cos/DavCOS/blob/dev/docs/KERNEL-BOOT-ARCHITECTURE.md
+After=local-fs.target boot-efi.mount ostree-remount.service
+ConditionPathExists=/usr/share/davcos/kernel-stack.txt
+
+[Path]
+# OSTree alternates between boot.0 and boot.1 when swapping boot configurations.
+# Watch both versioned BLS directories so deploy, undeploy, and finalization
+# changes are observed regardless of which bootversion is currently active.
+PathChanged=/boot/loader.0/entries
+PathChanged=/boot/loader.1/entries
+# Do not watch grubenv: Greenboot owns its boot_success, boot_counter, and
+# fallback updates. Watching those writes can start the reconciler while
+# Greenboot is using /boot read-write for health-check rollback bookkeeping.
+Unit=davcos-kernel-reconcile.service
+
+[Install]
+WantedBy=multi-user.target

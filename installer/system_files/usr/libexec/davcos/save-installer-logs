@@ -1,0 +1,106 @@
+#!/usr/bin/env bash
+
+# Preserve Anaconda diagnostics when an installation reaches a fatal error.
+# Successful installations are handled by Anaconda's standard log-copy step.
+set -u
+umask 077
+
+EXPORT_LOG=/tmp/davcos-installer-log-export.log
+exec >>"${EXPORT_LOG}" 2>&1
+
+timestamp="$(date -u +%Y%m%dT%H%M%SZ)"
+workdir="$(mktemp -d /tmp/davcos-installer-logs.XXXXXX)" || exit 0
+archive="/tmp/DavCOS-install-failure-${timestamp}.tar.gz"
+mounted_here=0
+mount_target=""
+
+cleanup() {
+    rm -rf -- "${workdir}"
+    if [[ "${mounted_here}" -eq 1 && -n "${mount_target}" ]]; then
+        umount "${mount_target}" || true
+    fi
+}
+trap cleanup EXIT
+
+echo "Collecting Anaconda logs after an installation error."
+
+# Ask Anaconda to create its standard diagnostic bundle when the process
+# is still running. This signal is also useful for failures without traceback.
+anaconda_pid="$(pgrep -xo anaconda 2>/dev/null || true)"
+if [[ -n "${anaconda_pid}" ]]; then
+    kill -USR2 "${anaconda_pid}" 2>/dev/null || true
+    for _ in {1..5}; do
+        compgen -G '/tmp/anaconda-tb-*' >/dev/null && break
+        sleep 1
+    done
+fi
+
+shopt -s nullglob
+log_files=(
+    /tmp/anaconda.log
+    /tmp/program.log
+    /tmp/storage.log
+    /tmp/syslog
+    /tmp/packaging.log
+    /tmp/dbus.log
+    /tmp/journal.log
+    /tmp/X.log
+    /tmp/ifcfg.log
+    /tmp/lvm.log
+    /tmp/yum.log
+    /tmp/dnf*.log
+    /tmp/ks-script*.log
+    /tmp/anaconda-tb-*
+)
+
+for log_file in "${log_files[@]}"; do
+    [[ -f "${log_file}" ]] || continue
+    cp -p -- "${log_file}" "${workdir}/" || true
+done
+cp -p -- "${EXPORT_LOG}" "${workdir}/" 2>/dev/null || true
+
+{
+    printf 'Collected at (UTC): %s\n' "$(date -u --iso-8601=seconds)"
+    printf 'Kernel: '
+    uname -r
+    printf '\nAnaconda packages:\n'
+    rpm -q anaconda anaconda-core 2>&1 || true
+    printf '\nbootc version:\n'
+    bootc --version 2>&1 || true
+} >"${workdir}/diagnostics.txt"
+
+if ! tar -czf "${archive}" -C "${workdir}" .; then
+    echo "Unable to create the diagnostic archive."
+    exit 0
+fi
+echo "Diagnostic archive created at ${archive}."
+
+# A dedicated writable volume labelled DAVCOS_LOGS is the persistent
+# fallback for failed bare-metal installations and VMs without log forwarding.
+device="$(blkid -L DAVCOS_LOGS 2>/dev/null || true)"
+if [[ -z "${device}" ]]; then
+    echo "No volume labelled DAVCOS_LOGS is available; the archive remains in the installer RAM disk."
+    exit 0
+fi
+
+mount_target="$(findmnt -rn -S "${device}" -o TARGET 2>/dev/null | head -n1 || true)"
+if [[ -z "${mount_target}" ]]; then
+    mount_target=/run/davcos-installer-logs
+    mkdir -p "${mount_target}"
+    if ! mount "${device}" "${mount_target}"; then
+        echo "Unable to mount ${device}; the archive remains in the installer RAM disk."
+        mount_target=""
+        exit 0
+    fi
+    mounted_here=1
+fi
+
+destination="${mount_target}/DavCOS"
+if mkdir -p "${destination}" && cp -p -- "${archive}" "${destination}/"; then
+    sync
+    echo "Diagnostic archive copied to ${destination}/."
+else
+    echo "Unable to write the diagnostic archive to ${mount_target}; it remains in the installer RAM disk."
+fi
+
+exit 0

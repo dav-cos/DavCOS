@@ -67,6 +67,65 @@ jobs:
       - name: Check Just syntax
         run: just check
 
+      - name: Prepare and validate Secure Boot signing material
+        shell: bash
+        env:
+          DAVCOS_MOK_PRIVATE_KEY: ${{ secrets.DAVCOS_MOK_PRIVATE_KEY }}
+        run: |
+          set -euo pipefail
+          cert="${RUNNER_TEMP}/davcos-mok.der"
+          key="${RUNNER_TEMP}/davcos-mok.key"
+          key_public="${RUNNER_TEMP}/davcos-mok-key-public.der"
+          cert_public="${RUNNER_TEMP}/davcos-mok-cert-public.der"
+
+          umask 077
+          if [[ "${GITHUB_EVENT_NAME}" == "pull_request" ]]; then
+            # Pull-request builds are not published. An ephemeral key keeps
+            # the signed-kernel and NVIDIA module checks active in CI.
+            openssl req -new -x509 -newkey rsa:2048 -nodes -days 2 \
+              -keyout "${key}" -out "${RUNNER_TEMP}/davcos-mok.pem" \
+              -subj "/CN=DavCOS Secure Boot Signing"
+            openssl x509 -in "${RUNNER_TEMP}/davcos-mok.pem" -outform DER -out "${cert}"
+            rm -f "${RUNNER_TEMP}/davcos-mok.pem"
+          else
+            if [[ -z "${DAVCOS_MOK_PRIVATE_KEY}" ]]; then
+              echo "Secure Boot signing material is unavailable." >&2
+              exit 1
+            fi
+            CERT_RAW_URL="https://raw.githubusercontent.com/dav-cos/davcos-trust/main/mok/MOK.der"
+            CERT_API_URL="https://api.github.com/repos/dav-cos/davcos-trust/contents/mok/MOK.der?ref=main"
+
+            if ! curl --fail --silent --show-error --location \
+              --retry 5 --retry-all-errors --retry-delay 2 --retry-max-time 60 \
+              "${CERT_RAW_URL}" --output "${cert}"; then
+              echo "Raw GitHub certificate download failed; trying the GitHub Contents API." >&2
+              curl --fail --silent --show-error --location \
+                --retry 5 --retry-all-errors --retry-delay 2 --retry-max-time 60 \
+                -H "Accept: application/vnd.github.raw" \
+                "${CERT_API_URL}" --output "${cert}"
+            fi
+            printf '%s  %s\n' \
+              '0640b7985466f922680680aca26deb9af1c01a25dd3ff8ad242333f8d86a95dd' \
+              "${cert}" | sha256sum --check --status
+            printf '%s' "${DAVCOS_MOK_PRIVATE_KEY}" > "${key}"
+          fi
+
+          chmod 0600 "${key}"
+          chmod 0644 "${cert}"
+          openssl pkey -in "${key}" -check -noout
+          openssl pkey -in "${key}" -pubout -outform DER -out "${key_public}"
+          openssl x509 -inform DER -in "${cert}" -pubkey -noout \
+            | openssl pkey -pubin -outform DER -out "${cert_public}"
+
+          if ! cmp --silent "${key_public}" "${cert_public}"; then
+            echo "The Secure Boot private key does not match the selected public MOK certificate." >&2
+            exit 1
+          fi
+
+          echo "DAVCOS_MOK_KEY_FILE=${key}" >> "${GITHUB_ENV}"
+          echo "DAVCOS_MOK_CERT_FILE=${cert}" >> "${GITHUB_ENV}"
+          echo "Secure Boot signing key matches the selected public certificate."
+
       - name: Prepare image metadata
         shell: bash
         run: |
@@ -75,41 +134,40 @@ jobs:
           echo "IMAGE_NAME=${IMAGE_NAME,,}" >> "${GITHUB_ENV}"
           echo "DEFAULT_TAG=$(just generate-default-tag)" >> "${GITHUB_ENV}"
 
-      - name: Resolve matching NVIDIA akmods image
-        if: matrix.variant == 'nvidia'
+      - name: Install Cosign
+        #if: github.event_name != 'pull_request' && github.ref == format('refs/heads/{0}', github.event.repository.default_branch)
+        if: github.event_name != 'pull_request' && contains(fromJSON('["main","dev"]'), github.ref_name)
+        uses: sigstore/cosign-installer@881c63bd87e38389154debd8331404ce7ca8a3ab # v4.1.4
+        with:
+          cosign-release: "v3.1.5"
+
+      - name: Validate Cosign signing key
+        if: github.event_name != 'pull_request' && contains(fromJSON('["main","dev"]'), github.ref_name)
+        env:
+          COSIGN_PRIVATE_KEY: ${{ secrets.SIGNING_SECRET }}
         shell: bash
         run: |
           set -euo pipefail
-          AKMODS_NVIDIA_IMAGE="$(./build_files/get-akmods-image.sh)"
-          echo "AKMODS_NVIDIA_IMAGE=${AKMODS_NVIDIA_IMAGE}" >> "${GITHUB_ENV}"
+          derived_public_key="${RUNNER_TEMP}/davcos-cosign-derived.pub"
+          trap 'rm -f "${derived_public_key}"' EXIT
+          cosign public-key --key env://COSIGN_PRIVATE_KEY > "${derived_public_key}"
+          if ! cmp --silent cosign.pub "${derived_public_key}"; then
+            echo "The Cosign signing key does not match the repository public key." >&2
+            exit 1
+          fi
+          echo "Cosign signing key matches the repository public key."
 
       - name: Build image
         shell: bash
         run: |
           set -euo pipefail
-          BUILD_ARGS=(
-            --build-arg "DAVCOS_VARIANT=${VARIANT}"
-          )
-
-          if [[ "${VARIANT}" == "nvidia" ]]; then
-            BUILD_ARGS+=(
-              --build-arg "AKMODS_NVIDIA_IMAGE=${AKMODS_NVIDIA_IMAGE}"
-            )
-          fi
-
-          # The NVIDIA resolver has already pulled the exact Bazzite DX base
-          # and matching akmods image. Do not refresh either tag between
-          # kernel detection and the build.
-          PULL_POLICY="newer"
-          if [[ "${VARIANT}" == "nvidia" ]]; then
-            PULL_POLICY="missing"
-          fi
-
           podman build \
-            --pull="${PULL_POLICY}" \
+            --pull=newer \
             --file "${CONTAINERFILE}" \
             --tag "${IMAGE_NAME}:${DEFAULT_TAG}" \
-            "${BUILD_ARGS[@]}" \
+            --build-arg "DAVCOS_VARIANT=${VARIANT}" \
+            --secret "id=davcos-mok-key,src=${DAVCOS_MOK_KEY_FILE}" \
+            --secret "id=davcos-mok-cert,src=${DAVCOS_MOK_CERT_FILE}" \
             .
 
       - name: Generate build tags
@@ -169,13 +227,6 @@ jobs:
           done
           echo "digest=$(cat /tmp/digestfile)" >> "${GITHUB_OUTPUT}"
 
-      - name: Install Cosign
-        #if: github.event_name != 'pull_request' && github.ref == format('refs/heads/{0}', github.event.repository.default_branch)
-        if: github.event_name != 'pull_request' && contains(fromJSON('["main","dev"]'), github.ref_name)
-        uses: sigstore/cosign-installer@881c63bd87e38389154debd8331404ce7ca8a3ab # v4.1.4
-        with:
-          cosign-release: "v3.1.5"
-
       - name: Sign image
         #if: github.event_name != 'pull_request' && github.ref == format('refs/heads/{0}', github.event.repository.default_branch)
         if: github.event_name != 'pull_request' && contains(fromJSON('["main","dev"]'), github.ref_name)
@@ -187,3 +238,12 @@ jobs:
           cosign sign -y --new-bundle-format=false --use-signing-config=false \
             --key env://COSIGN_PRIVATE_KEY \
             "${IMAGE_REGISTRY}/${IMAGE_NAME}@${DIGEST}"
+
+      - name: Remove temporary Secure Boot signing material
+        if: always()
+        shell: bash
+        run: |
+          rm -f "${RUNNER_TEMP}/davcos-mok.key" "${RUNNER_TEMP}/davcos-mok.der" \
+            "${RUNNER_TEMP}/davcos-mok-key-public.der" \
+            "${RUNNER_TEMP}/davcos-mok-cert-public.der" \
+            "${RUNNER_TEMP}/davcos-mok.pem"

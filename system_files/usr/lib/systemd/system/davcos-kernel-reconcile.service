@@ -1,0 +1,19 @@
+[Unit]
+Description=Reconcile DavCOS kernel boot entries
+Documentation=https://github.com/dav-cos/DavCOS/blob/dev/docs/KERNEL-BOOT-ARCHITECTURE.md
+After=local-fs.target ostree-remount.service
+RequiresMountsFor=/boot /boot/efi
+ConditionPathExists=/usr/share/davcos/kernel-stack.txt
+
+[Service]
+Type=oneshot
+# Let OSTree finish its bootloader transaction before reading the BLS directory.
+ExecStartPre=/usr/bin/sleep 2
+ExecStart=/usr/bin/bash /usr/libexec/davcos/reconcile-kernel-entries
+TimeoutStartSec=180
+PrivateMounts=yes
+NoNewPrivileges=yes
+UMask=0022
+
+[Install]
+WantedBy=multi-user.target

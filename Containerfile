@@ -14,6 +14,10 @@ RUN --mount=type=bind,from=ctx,source=/,target=/ctx \
     --mount=type=cache,dst=/var/cache \
     --mount=type=cache,dst=/var/log \
     --mount=type=tmpfs,dst=/tmp \
-    DAVCOS_VARIANT="${DAVCOS_VARIANT}" /ctx/build.sh
+    --mount=type=secret,id=davcos-mok-key,target=/run/secrets/davcos-mok.key,required=true \
+    --mount=type=secret,id=davcos-mok-cert,target=/run/secrets/davcos-mok.der,required=true \
+    DAVCOS_VARIANT="${DAVCOS_VARIANT}" /ctx/build.sh \
+    && bash /ctx/build-kernel.sh \
+    && bash /ctx/finalize-kernel-image.sh
 
 RUN --network=none bootc container lint

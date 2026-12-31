@@ -21,12 +21,41 @@ default:
 [group('Just')]
 check:
     #!/usr/bin/env bash
+    set -euo pipefail
     find . -type f -name "*.just" | while read -r file; do
-    	echo "Checking syntax: $file"
-    	just --unstable --fmt --check -f $file
+        echo "Checking syntax: $file"
+        just --unstable --fmt --check -f "$file"
     done
     echo "Checking syntax: Justfile"
     just --unstable --fmt --check -f Justfile
+    for script in build_files/build-kernel.sh build_files/install-nvidia.sh build_files/finalize-kernel-image.sh build_files/build-nvidia.sh; do
+        test -x "$script" || { echo "Missing executable bit: $script" >&2; exit 1; }
+        bash -n "$script"
+    done
+    mapfile -d '' -t runtime_helpers < <(find system_files/usr/libexec/davcos -type f -print0)
+    for helper in "${runtime_helpers[@]}"; do
+        test -x "$helper" || { echo "Missing executable bit: $helper" >&2; exit 1; }
+        bash -n "$helper"
+    done
+    test -x tests/test-kernel-reconcile-readonly.sh || { echo "Missing executable bit: tests/test-kernel-reconcile-readonly.sh" >&2; exit 1; }
+    bash -n tests/test-kernel-reconcile-readonly.sh
+    bash tests/test-kernel-reconcile-readonly.sh
+    grep -Fq 'grub_bls_directory="/grub2/davcos-entries"' system_files/usr/libexec/davcos/reconcile-kernel-entries
+    grep -Fq 'grubenv="$grub_dir/grubenv"' system_files/usr/libexec/davcos/reconcile-kernel-entries
+    ! grep -Fq 'efi_grub_dir' system_files/usr/libexec/davcos/reconcile-kernel-entries
+    ! grep -Fqx 'PathChanged=/boot/grub2/grubenv' system_files/usr/lib/systemd/system/davcos-kernel-reconcile.path
+    grep -Fqx 'PathChanged=/boot/loader.0/entries' system_files/usr/lib/systemd/system/davcos-kernel-reconcile.path
+    grep -Fqx 'PathChanged=/boot/loader.1/entries' system_files/usr/lib/systemd/system/davcos-kernel-reconcile.path
+    grep -Fqx 'Wants=davcos-kernel-reconcile.service' system_files/usr/lib/systemd/system/greenboot-healthcheck.service.d/20-davcos-kernel-reconcile.conf
+    grep -Fqx 'After=davcos-kernel-reconcile.service' system_files/usr/lib/systemd/system/greenboot-healthcheck.service.d/20-davcos-kernel-reconcile.conf
+    grep -Fq '%_with_kmod_nvidia_open 1' build_files/install-nvidia.sh
+    grep -Fq 'setpriv --reuid="$target_user"' build_files/install-nvidia.sh
+    grep -Fq 'rpm --nosignature -Uvh --replacepkgs' build_files/install-nvidia.sh
+    grep -Fq "sed -i '/^OSTREE_VERSION=/d'" build_files/install-nvidia.sh
+    ! grep -Fq '/run/ostree-booted' build_files/install-nvidia.sh
+    grep -Fq 'akmods --force --rebuild --kernels "$kernel_release" --akmod nvidia' build_files/install-nvidia.sh
+    grep -Fq 'bash /ctx/install-nvidia.sh' Containerfile.nvidia
+    ! grep -R -Fq 'AKMODS_NVIDIA_IMAGE' Containerfile.nvidia .github/workflows/build.yml
 
 # Fix Just Syntax
 [group('Just')]
@@ -121,8 +150,19 @@ build $target_image=image_name $tag=default_tag:
     LABELS+=("--label" "org.opencontainers.image.title={{ image_name }}")
     LABELS+=("--label" "org.opencontainers.image.vendor={{ repo_organization }}")
 
+    # Kernel images are signed with external build-only material.
+    : "${DAVCOS_MOK_KEY_FILE:?Set DAVCOS_MOK_KEY_FILE to the DavCOS Secure Boot private-key file}"
+    : "${DAVCOS_MOK_CERT_FILE:?Set DAVCOS_MOK_CERT_FILE to the matching public MOK.der file}"
+    [[ -r "$DAVCOS_MOK_KEY_FILE" && -r "$DAVCOS_MOK_CERT_FILE" ]] || {
+        echo "Cannot read the DavCOS Secure Boot signing material." >&2
+        exit 1
+    }
+
     # This actually builds the image!
-    PODMAN_BUILD_ARGS=("${BUILD_ARGS[@]}" "${LABELS[@]}" --pull=newer --tag "${target_image}:${tag}" --file Containerfile)
+    PODMAN_BUILD_ARGS=("${BUILD_ARGS[@]}" "${LABELS[@]}" \
+        --secret "id=davcos-mok-key,src=$DAVCOS_MOK_KEY_FILE" \
+        --secret "id=davcos-mok-cert,src=$DAVCOS_MOK_CERT_FILE" \
+        --pull=newer --tag "${target_image}:${tag}" --file Containerfile)
 
     podman build "${PODMAN_BUILD_ARGS[@]}" .
 
@@ -340,27 +380,27 @@ _build-bib $target_image $tag $type $config: (_rootful_load_image target_image t
 _rebuild-bib $target_image $tag $type $config: (build target_image tag) && (_build-bib target_image tag type config)
 
 # Build a QCOW2 virtual machine image
-[group('Build Virtal Machine Image')]
+[group('Build Virtual Machine Image')]
 build-qcow2 $target_image=("localhost/" + image_name) $tag=default_tag: && (_build-bib target_image tag "qcow2" "disk_config/disk.toml")
 
 # Build a RAW virtual machine image
-[group('Build Virtal Machine Image')]
+[group('Build Virtual Machine Image')]
 build-raw $target_image=("localhost/" + image_name) $tag=default_tag: && (_build-bib target_image tag "raw" "disk_config/disk.toml")
 
 # Build an ISO virtual machine image
-[group('Build Virtal Machine Image')]
+[group('Build Virtual Machine Image')]
 build-iso $target_image=("localhost/" + image_name) $tag=default_tag: && (_build-bib target_image tag "iso" "disk_config/iso.toml")
 
 # Rebuild a QCOW2 virtual machine image
-[group('Build Virtal Machine Image')]
+[group('Build Virtual Machine Image')]
 rebuild-qcow2 $target_image=("localhost/" + image_name) $tag=default_tag: && (_rebuild-bib target_image tag "qcow2" "disk_config/disk.toml")
 
 # Rebuild a RAW virtual machine image
-[group('Build Virtal Machine Image')]
+[group('Build Virtual Machine Image')]
 rebuild-raw $target_image=("localhost/" + image_name) $tag=default_tag: && (_rebuild-bib target_image tag "raw" "disk_config/disk.toml")
 
 # Rebuild an ISO virtual machine image
-[group('Build Virtal Machine Image')]
+[group('Build Virtual Machine Image')]
 rebuild-iso $target_image=("localhost/" + image_name) $tag=default_tag: && (_rebuild-bib target_image tag "iso" "disk_config/iso.toml")
 
 # Run a virtual machine with the specified image type and configuration
@@ -406,19 +446,19 @@ _run-vm $target_image $tag $type $config:
     podman run "${run_args[@]}"
 
 # Run a virtual machine from a QCOW2 image
-[group('Run Virtal Machine')]
+[group('Run Virtual Machine')]
 run-vm-qcow2 $target_image=("localhost/" + image_name) $tag=default_tag: && (_run-vm target_image tag "qcow2" "disk_config/disk.toml")
 
 # Run a virtual machine from a RAW image
-[group('Run Virtal Machine')]
+[group('Run Virtual Machine')]
 run-vm-raw $target_image=("localhost/" + image_name) $tag=default_tag: && (_run-vm target_image tag "raw" "disk_config/disk.toml")
 
 # Run a virtual machine from an ISO
-[group('Run Virtal Machine')]
+[group('Run Virtual Machine')]
 run-vm-iso $target_image=("localhost/" + image_name) $tag=default_tag: && (_run-vm target_image tag "iso" "disk_config/iso.toml")
 
 # Run a virtual machine using systemd-vmspawn
-[group('Run Virtal Machine')]
+[group('Run Virtual Machine')]
 spawn-vm rebuild="0" type="qcow2" ram="6G":
     #!/usr/bin/env bash
 

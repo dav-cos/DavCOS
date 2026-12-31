@@ -1,0 +1,65 @@
+#!/usr/bin/env bash
+set -euo pipefail
+
+if [[ "${EUID}" -ne 0 ]]; then
+    echo "Run this command through sudo." >&2
+    exit 1
+fi
+
+UBLUE_MOK_CERT="/etc/pki/akmods/certs/akmods-ublue.der"
+DAVCOS_MOK_CERT="/usr/share/davcos/secureboot/MOK.der"
+ENROLLMENT_PASSWORD="davcos"
+
+command -v mokutil >/dev/null 2>&1 || {
+    echo "Required command not found: mokutil" >&2
+    exit 1
+}
+
+if [[ ! -d /sys/firmware/efi/efivars ]]; then
+    echo "MOK enrollment requires a UEFI boot with EFI variables available." >&2
+    exit 1
+fi
+
+if [[ ! -s "$UBLUE_MOK_CERT" ]]; then
+    echo "Universal Blue MOK certificate not found: $UBLUE_MOK_CERT" >&2
+    exit 1
+fi
+
+if [[ ! -s "$DAVCOS_MOK_CERT" ]]; then
+    echo "DavCOS MOK certificate not found: $DAVCOS_MOK_CERT" >&2
+    exit 1
+fi
+
+PENDING_KEYS=()
+
+# mokutil --test-key returns 0 when the certificate is absent, and 1 when
+# it is already enrolled or pending enrollment.
+if mokutil --test-key "$UBLUE_MOK_CERT" >/dev/null 2>&1; then
+    PENDING_KEYS+=("$UBLUE_MOK_CERT")
+else
+    echo "Universal Blue MOK is already enrolled or pending."
+fi
+
+if mokutil --test-key "$DAVCOS_MOK_CERT" >/dev/null 2>&1; then
+    PENDING_KEYS+=("$DAVCOS_MOK_CERT")
+else
+    echo "DavCOS MOK is already enrolled or pending."
+fi
+
+if [[ "${#PENDING_KEYS[@]}" -eq 0 ]]; then
+    echo "Both Secure Boot certificates are already enrolled or pending."
+    exit 0
+fi
+
+mokutil --timeout -1
+
+echo "The following certificate(s) will be queued for enrollment:"
+printf '  - %s\n' "${PENDING_KEYS[@]}"
+
+echo -e "$ENROLLMENT_PASSWORD\n$ENROLLMENT_PASSWORD" | mokutil --import "${PENDING_KEYS[@]}"
+
+echo
+echo "Pending MOK enrollment request(s):"
+mokutil --list-new
+echo
+echo "Reboot and use MokManager to select Enroll MOK, confirm the listed certificates, and enter \"$ENROLLMENT_PASSWORD\" to authorize all keys in this request."

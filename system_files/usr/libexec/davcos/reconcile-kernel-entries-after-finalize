@@ -1,0 +1,28 @@
+#!/usr/bin/env bash
+set -euo pipefail
+
+log() {
+    printf 'davcos-kernel-finalize-hook: %s\n' "$*"
+}
+
+# ExecStopPost also runs after unsuccessful stop/start operations. For this
+# RemainAfterExit oneshot unit, systemd reports the aggregate result through
+# SERVICE_RESULT; EXIT_CODE and EXIT_STATUS may legitimately be unset because
+# the unit has no main process.
+if [[ "${SERVICE_RESULT:-}" != "success" ]]; then
+    log "skipping reconciliation because OSTree finalization did not succeed (SERVICE_RESULT=${SERVICE_RESULT:-unset})"
+    exit 0
+fi
+
+# Isolate /boot mount changes from the host namespace. The reconciler itself
+# restores the original read-only state before exiting.
+if /usr/bin/unshare --mount --propagation private \
+    /usr/bin/bash /usr/libexec/davcos/reconcile-kernel-entries; then
+    exit 0
+else
+    status=$?
+    log "WARNING: kernel-entry reconciliation failed with status $status; OSTree's finalized deployment and rollback entry are left untouched"
+    # This optional hook must never turn a successful OSTree finalization into
+    # a failed stop operation or interfere with the normal reboot path.
+    exit 0
+fi
