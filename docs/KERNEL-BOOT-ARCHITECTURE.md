@@ -22,7 +22,7 @@ Production integration on dev:
 
 The production reconciler reads OSTree-owned entries, resolves each retained deployment, copies the Bazzite alternate kernel artifacts, and creates a dedicated GRUB-only BLS directory. The GRUB environment variable `blsdir=/grub2/davcos-entries` directs `blscfg` to that directory instead of OSTree's `/boot/loader/entries/`. The leading slash is required for GRUB to resolve the path from the boot device root. OSTree's original entries are strictly read-only: DavCOS reads them to discover deployment and kernel information but never changes titles, options, kernel/initramfs paths, metadata, ownership, permissions, SELinux labels, or removes entries. The separate GRUB directory contains a CachyOS and Bazzite entry for each retained deployment and is atomically staged before publication. Distinct descending numeric filename prefixes enforce the complete menu order: Current CachyOS, Current Bazzite, then each Rollback deployment's CachyOS and Bazzite entries.
 
-The boot-time reconciler and additive OSTree finalization hook are enabled in both production variants. The path unit watches both versioned OSTree BLS directories and `/boot/grub2/grubenv`; changes trigger a check that restores `blsdir=/grub2/davcos-entries` if needed. The service uses a private mount namespace to preserve the host's read-only `/boot` state. See [kernel and NVIDIA build notes](KERNEL-BUILD.md) for the detailed build and validation procedure.
+The boot-time reconciler and additive OSTree finalization hook are enabled in both production variants. The path unit watches only the two versioned OSTree BLS directories; it intentionally does not watch `/boot/grub2/grubenv`, because Greenboot owns that file's boot-success, fallback, and retry state. The Greenboot health-check service has an explicit `Wants=` and `After=` dependency on the reconciler, so health checks cannot race with its temporary `/boot` read-write window. The reconciler still repairs `blsdir=/grub2/davcos-entries` whenever it runs. Its private mount namespace preserves the host's read-only `/boot` state. See [kernel and NVIDIA build notes](KERNEL-BUILD.md) for the detailed build and validation procedure.
 
 All regular runtime helpers under `system_files/usr/libexec/davcos/` must retain Git mode `100755`. The production workflow runs `just check` to verify every helper's executable bit and Bash syntax before either image is built. The production workflow runs the repository checks before building either image.
 
@@ -61,9 +61,12 @@ the generated menu after setting the value in that file. Do not substitute
 `/boot/efi/EFI/fedora/grubenv`: that was an incorrect assumption for the
 tested installation.
 
-The reconciler consistently reads and writes `/boot/grub2/grubenv`, and the
-systemd path unit watches that same file. This keeps the persistent setting
-and its change monitor aligned.
+The reconciler consistently reads and writes `/boot/grub2/grubenv` to maintain
+`blsdir=/grub2/davcos-entries`. The path unit does not watch this file: Greenboot
+also writes `boot_success`, `boot_counter`, and fallback-related state there,
+and reacting to those updates would create unnecessary reconciler runs during
+health checks. The next normal OSTree BLS change or boot-time reconciliation
+repairs `blsdir` if it has drifted.
 
 References:
 - [Fedora Boot Loader Specification by Default](https://fedoraproject.org/wiki/Changes/BootLoaderSpecByDefault)
@@ -134,7 +137,8 @@ The reconciler processes all retained deployments represented by valid original 
 - Generated filenames use distinct, fixed-width descending numeric prefixes rather than OSTree's variable entry numbers. Each deployment receives two consecutive positions: CachyOS first, then Bazzite. The Current deployment receives the highest pair; Rollback deployments follow in OSTree index order. This makes the complete menu order explicit without relying on a `~bazzite` suffix. The descending numeric filename order has been verified in the production AMD UEFI/Secure Boot VM.
 - The generated directory is staged completely and swapped into place only after all kernel artifacts are copied. The reconciler refuses to replace an existing directory unless it contains the DavCOS ownership marker. It updates `/boot/grub2/grubenv` only when `blsdir` differs from `/grub2/davcos-entries`, while accepting the previous slash-less value as a legacy value to repair.
 - The reconciler never removes any file from OSTree's BLS directory, including legacy-looking DavCOS filenames. The directory is bind-mounted read-only inside the reconciler's private mount namespace; DavCOS writes only to its dedicated GRUB BLS directory and alternate kernel artifacts.
-- The path unit watches both OSTree bootversion entry directories and `/boot/grub2/grubenv`. This catches deploy/undeploy changes and repairs a changed GRUB directory selection. The service waits two seconds for OSTree transactions to settle; a repeated run does not rewrite `grubenv` when `blsdir` is already correct.
+- The path unit watches only the two OSTree bootversion entry directories. This catches deploy/undeploy changes without reacting to Greenboot's independent updates to `/boot/grub2/grubenv`. The reconciler repairs a changed GRUB directory selection whenever it runs. The service waits two seconds for OSTree transactions to settle; a repeated run does not rewrite `grubenv` when `blsdir` is already correct.
+- `greenboot-healthcheck.service` explicitly `Wants=` and starts `After=` `davcos-kernel-reconcile.service`. This serializes the boot-time health checks after menu reconciliation, including the reconciler's EXIT trap that restores `/boot` to its original read-only state. It prevents Greenboot from attempting to write `boot_counter` while the reconciler is concurrently restoring `/boot` to read-only.
 - Before changing boot files, the script checks the required alternate-artifact space and preserves a 32 MiB reserve. It uses `PrivateMounts=yes` to temporarily remount `/boot` read-write in its private mount namespace, bind-mounts the OSTree BLS directory read-only within that namespace, and restores the host's original read-only state.
 - Leave `bootloader-update.service`, bootupd, shim, and the main GRUB configuration under their existing owners. No `grub2-mkconfig` invocation is used.
 
