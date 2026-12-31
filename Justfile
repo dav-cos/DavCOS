@@ -43,7 +43,11 @@ check:
     grep -Fq 'grub_bls_directory="/grub2/davcos-entries"' system_files/usr/libexec/davcos/reconcile-kernel-entries
     grep -Fq 'grubenv="$grub_dir/grubenv"' system_files/usr/libexec/davcos/reconcile-kernel-entries
     ! grep -Fq 'efi_grub_dir' system_files/usr/libexec/davcos/reconcile-kernel-entries
-    grep -Fqx 'PathChanged=/boot/grub2/grubenv' system_files/usr/lib/systemd/system/davcos-kernel-reconcile.path
+    ! grep -Fqx 'PathChanged=/boot/grub2/grubenv' system_files/usr/lib/systemd/system/davcos-kernel-reconcile.path
+    grep -Fqx 'PathChanged=/boot/loader.0/entries' system_files/usr/lib/systemd/system/davcos-kernel-reconcile.path
+    grep -Fqx 'PathChanged=/boot/loader.1/entries' system_files/usr/lib/systemd/system/davcos-kernel-reconcile.path
+    grep -Fqx 'Wants=davcos-kernel-reconcile.service' system_files/usr/lib/systemd/system/greenboot-healthcheck.service.d/20-davcos-kernel-reconcile.conf
+    grep -Fqx 'After=davcos-kernel-reconcile.service' system_files/usr/lib/systemd/system/greenboot-healthcheck.service.d/20-davcos-kernel-reconcile.conf
     grep -Fq '%_with_kmod_nvidia_open 1' build_files/install-nvidia.sh
     grep -Fq 'setpriv --reuid="$target_user"' build_files/install-nvidia.sh
     grep -Fq 'rpm --nosignature -Uvh --replacepkgs' build_files/install-nvidia.sh
