@@ -10,10 +10,9 @@ ConditionPathExists=/usr/share/davcos/kernel-stack.txt
 # changes are observed regardless of which bootversion is currently active.
 PathChanged=/boot/loader.0/entries
 PathChanged=/boot/loader.1/entries
-# DavCOS uses /boot/grub2/grubenv as its persistent GRUB environment block.
-# This location was confirmed against the active GRUB configuration in the
-# validated UEFI VM.
-PathChanged=/boot/grub2/grubenv
+# Do not watch grubenv: Greenboot owns its boot_success, boot_counter, and
+# fallback updates. Watching those writes can start the reconciler while
+# Greenboot is using /boot read-write for health-check rollback bookkeeping.
 Unit=davcos-kernel-reconcile.service
 
 [Install]
