@@ -196,7 +196,9 @@ The following hardware and storage checks remain open:
 
 - Boot and validate the NVIDIA installation on the MSI Vector 16 HX AI A2XW with its RTX 5080 Laptop GPU.
 - Validate BTRFS subvolume layout, snapshots, and rollback behavior.
-- Complete the CachyOS kernel integration and verify the Secure Boot signing chain on real hardware.
+- Exercise OSTree deployment pinning, pruning, and removal while confirming that retained deployments keep their required kernel artifacts and GRUB entries.
+
+The CachyOS kernel integration and Secure Boot signing chain are implemented and have passed the documented UEFI/Secure Boot VM tests; validation on the target physical systems remains pending.
 
 ## Signing infrastructure
 
@@ -278,7 +280,7 @@ Before writing BLS files, the script calculates the aggregate size of alternate 
 
 The systemd unit sets `PrivateMounts=yes`. The script requires `/boot` to be a separate mount point, temporarily remounts it read-write inside the service's private mount namespace, bind-mounts the OSTree BLS directory read-only in that namespace, and restores its original read-only state before exiting. It fails closed if the deployment link, BLS entry, artifact paths, or kernel layout are ambiguous or missing.
 
-The finalization hook is installed as an additive drop-in at `system_files/usr/lib/systemd/system/ostree-finalize-staged.service.d/10-davcos-kernel-reconcile.conf`. The drop-in invokes the helper explicitly through `/usr/bin/bash` because direct systemd execution of the script failed with `203/EXEC` in the VM despite correct Unix permissions and SELinux file context. The helper checks `SERVICE_RESULT=success` as the indicator that OSTree finalization succeeded, then launches the reconciler without command-line arguments through `unshare --mount --propagation private`. The reconciler independently queries `ostree admin status --json` and applies the same pending-deployment/index-0 role rule used by the regular boot-time service. It deliberately does not require `EXIT_CODE` or `EXIT_STATUS`: a VM update test showed both unset while `SERVICE_RESULT=success`, which is expected for this `RemainAfterExit` oneshot unit without a main process. The previous three-variable check therefore skipped a successful finalization; the guard has been corrected and is covered by the production integration checks. The explicit Bash invocation and reconciliation have been exercised successfully in the disposable VM after a staged update was finalized. A complete reboot/update/rollback/pruning cycle remains to be validated. No stale-entry cleanup is implemented; OSTree retention and garbage-collection behavior must be validated before cleanup is considered.
+The finalization hook is installed as an additive drop-in at `system_files/usr/lib/systemd/system/ostree-finalize-staged.service.d/10-davcos-kernel-reconcile.conf`. The drop-in invokes the helper explicitly through `/usr/bin/bash` because direct systemd execution of the script failed with `203/EXEC` in the VM despite correct Unix permissions and SELinux file context. The helper checks `SERVICE_RESULT=success` as the indicator that OSTree finalization succeeded, then launches the reconciler without command-line arguments through `unshare --mount --propagation private`. The reconciler independently queries `ostree admin status --json` and applies the same pending-deployment/index-0 role rule used by the regular boot-time service. It deliberately does not require `EXIT_CODE` or `EXIT_STATUS`: a VM update test showed both unset while `SERVICE_RESULT=success`, which is expected for this `RemainAfterExit` oneshot unit without a main process. The previous three-variable check therefore skipped a successful finalization; the guard has been corrected and is covered by the production integration checks. The explicit Bash invocation and reconciliation have been exercised successfully after a staged update was finalized. The VM has since completed a normal reboot into the staged image with successful Greenboot health checks, followed by a controlled required-check failure that exercised Greenboot fallback detection and recovery. The recovery boot passed the required checks, recorded `boot_success=1`, and cleared `boot_counter`. OSTree deployment pinning, pruning, and removal behavior remain to be validated. No stale-entry cleanup is implemented; OSTree retention and garbage-collection behavior must be validated before cleanup is considered.
 ## Production kernel and NVIDIA integration
 
 The production AMD and NVIDIA Containerfiles now share the CachyOS kernel build. Both images:
@@ -301,14 +303,15 @@ The production build sequence is implemented by:
 
 The private key is passed to the build as temporary BuildKit material. The NVIDIA build copies it to the standard akmods signing path only while building modules, then removes it before the image layer is committed. Runtime kernel and driver updates are delivered as new bootc images with their matching prebuilt modules; the akmods service is therefore not enabled for runtime rebuilds.
 
-The four Current/Rollback × CachyOS/Bazzite boot paths, the `blsdir=/grub2/davcos-entries` selection stored in `/boot/grub2/grubenv`, Secure Boot signatures, and restoration of `/boot` to read-only have been validated with the production AMD image in a UEFI VM. The same reconciler is enabled in both production images; NVIDIA hardware validation remains pending.
+The four Current/Rollback × CachyOS/Bazzite boot paths, the `blsdir=/grub2/davcos-entries` selection stored in `/boot/grub2/grubenv`, Secure Boot signatures, and restoration of `/boot` to read-only have been validated with the production AMD image in a UEFI VM. The same reconciler is enabled in both production images. The AMD VM has also passed a normal staged-update/Greenboot-success cycle and a controlled required-health-check failure followed by Greenboot fallback detection and recovery. The fix for the reconciler/Greenboot `/boot` remount race is included in both production images. NVIDIA hardware validation remains pending.
 
 ## Remaining validation
 
-The integrated production image build and AMD UEFI/Secure Boot VM validation have completed successfully. All four Current/Rollback × CachyOS/Bazzite boot paths work. Remaining work:
+The integrated production image build and AMD UEFI/Secure Boot VM validation have completed successfully. All four Current/Rollback × CachyOS/Bazzite boot paths work. A normal staged update and Greenboot health-check cycle have passed, and a controlled required-check failure has exercised fallback detection and recovery. Remaining work:
 
 1. Validate the NVIDIA image on the MSI Vector 16 HX AI A2XW, including module signatures, `nvidia-smi`, Wayland, CUDA/NVENC, suspend/resume, and external displays.
-2. Test deployment update, rollback, and pruning.
+2. Test OSTree deployment pinning, pruning, and removal, including retention of referenced kernel/initramfs artifacts.
 3. Validate BTRFS subvolume layout, snapshots, and rollback before promoting stable.
+4. Investigate recovery behavior for failures that prevent Greenboot from running, including early boot and bootloader/firmware failure scenarios.
 
 Keep stale-entry and kernel-artifact cleanup disabled until OSTree retention and garbage-collection behavior has been validated.
